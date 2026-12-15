@@ -1,5 +1,8 @@
 # Contributing Guidelines
 
+> [!NOTE]
+> This is Hume AI's fork. Open issues and pull requests for the Hume Audio Decisions integration on [HumeAI/nemotron-voice-agent](https://github.com/HumeAI/nemotron-voice-agent). Contribute to the rest of the blueprint upstream at [NVIDIA-AI-Blueprints/nemotron-voice-agent](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent).
+
 Use the following guidelines to contribute to this project.
 
 ## Pull Requests
