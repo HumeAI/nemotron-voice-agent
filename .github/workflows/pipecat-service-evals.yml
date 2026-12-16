@@ -6,6 +6,7 @@
 
 name: Pipecat Service Evals
 
+# Manual only: it needs NVIDIA's self-hosted GPU runners and API keys, which HumeAI doesn't have.
 on:
   workflow_dispatch:
     inputs:
@@ -25,10 +26,6 @@ on:
         description: "Retries per scenario"
         required: true
         default: "2"
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main, develop]
 
 permissions:
   contents: read

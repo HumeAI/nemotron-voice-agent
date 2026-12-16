@@ -120,3 +120,14 @@ jobs:
 
       - name: Build client
         run: npm --prefix clients/${{ matrix.client }} run build
+
+  # The check the HumeAI org's "Requires 'ci' status check" ruleset requires: passes only when every job above
+  # succeeded or was skipped.
+  ci:
+    if: always()
+    needs: [python-lint, unit-tests, livekit-tests, pipecat-evals, client-lint-build]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
