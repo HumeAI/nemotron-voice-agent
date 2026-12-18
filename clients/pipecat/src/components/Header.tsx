@@ -18,6 +18,7 @@ import {
   type SessionConfig,
   type SimpleService,
 } from "../api";
+import type { HumeAudioDecisionsChoice } from "../lib/humeAudioDecisions";
 import { DevicesSection } from "./status-panel/DevicesSection";
 
 type StartBotClient = {
@@ -44,6 +45,7 @@ type SessionConfigOptions = {
   promptOverrides: ReadonlyMap<string, string>;
   selectedSessionLanguage?: string;
   speakerDiarizationEnabled?: boolean;
+  humeAudioDecisions?: HumeAudioDecisionsChoice;
 };
 
 type HeaderProps = {
@@ -138,6 +140,7 @@ function buildSessionConfig({
   promptOverrides,
   selectedSessionLanguage = "",
   speakerDiarizationEnabled = false,
+  humeAudioDecisions,
 }: SessionConfigOptions): SessionConfig {
   const slots = new Set(selectedExample.slots);
   const config: Record<string, string> = { pipeline_mode: selectedExample.key };
@@ -194,8 +197,9 @@ function buildSessionConfig({
   }
 
   const fragmentOverrides = [...promptOverrides].filter(([key]) => key !== selectedPromptKey);
-  if (fragmentOverrides.length) return { ...config, prompt_overrides: Object.fromEntries(fragmentOverrides) };
-  return config;
+  const hume: SessionConfig = humeAudioDecisions ? { hume_audio_decisions: humeAudioDecisions } : {};
+  if (fragmentOverrides.length) return { ...config, ...hume, prompt_overrides: Object.fromEntries(fragmentOverrides) };
+  return { ...config, ...hume };
 }
 
 function sessionIdFromWebRTCUrl(url: string): string {
@@ -223,6 +227,7 @@ export function Header({ onClientReset }: Readonly<HeaderProps>) {
     setCurrentSessionId,
     serviceSettings,
     streamingInput,
+    humeAudioDecisions,
   } = useApp();
   const { data: catalog } = useServiceCatalog(selectedExample?.key ?? "");
   const [connectionError, setConnectionError] = useState("");
@@ -253,6 +258,11 @@ export function Header({ onClientReset }: Readonly<HeaderProps>) {
           onClientReset();
         }
       } else {
+        if (humeAudioDecisions.offered && !humeAudioDecisions.choice) {
+          throw new Error(humeAudioDecisions.presetsFailed
+            ? "The Hume Audio Decisions presets did not load. Reload the page, or choose None in the Services tab."
+            : "The Hume Audio Decisions presets are still loading. Please retry in a moment.");
+        }
         const config = buildSessionConfig({
           selectedExample,
           selectedLLM,
@@ -267,6 +277,7 @@ export function Header({ onClientReset }: Readonly<HeaderProps>) {
           promptOverrides,
           selectedSessionLanguage,
           speakerDiarizationEnabled,
+          humeAudioDecisions: humeAudioDecisions.offered ? humeAudioDecisions.choice : undefined,
         });
 
         if (selectedTransport === "websocket") {

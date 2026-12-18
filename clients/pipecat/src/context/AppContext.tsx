@@ -12,6 +12,7 @@ import {
 import { useDeployment, useDefaultLLMs, useDefaultPrompts, useDefaultASR, useDefaultTTS, useDefaultTools, usePromptLayout, type DeploymentOption, type LLMService, type Prompt, type PromptLayoutGroup, type ServiceSettingValues, type SimpleService, type Tool, type TransportOption, type TransportType } from "../api";
 import { isRecord, isSelectablePrompt, readLSArray, writeLSJson } from "../utils";
 import { AppContext } from "./app-context";
+import { useHumeAudioDecisions, type HumeAudioDecisionsState } from "./useHumeAudioDecisions";
 
 const ASR_STORAGE = "nvidia-voice-agent-asr-custom";
 const TTS_STORAGE = "nvidia-voice-agent-tts-custom";
@@ -205,6 +206,9 @@ export interface AppState {
 
   tools: Tool[];
   toolsLoading: boolean;
+
+  /** Hume Audio Decisions: the model, preset, and questions that the next session uses. */
+  humeAudioDecisions: HumeAudioDecisionsState;
 }
 
 export function AppProvider({ children }: Readonly<{ children: ReactNode }>) {
@@ -445,6 +449,8 @@ export function AppProvider({ children }: Readonly<{ children: ReactNode }>) {
   // --- Tools (read-only catalog for the active example) ---
   const { data: tools = [], isLoading: toolsLoading } = useDefaultTools(serviceCatalogKey);
 
+  const humeAudioDecisions = useHumeAudioDecisions(selectedExample);
+
   const value = useMemo<AppState>(() => ({
     selectedExample, selectExample, deploymentOptions,
     deploymentSelectable,
@@ -461,6 +467,7 @@ export function AppProvider({ children }: Readonly<{ children: ReactNode }>) {
     prompts, promptsLoading, promptLayout, promptOverrides, promptEditsStatus, setPromptOverride,
     selectedPromptKey: effectiveSelectedPromptKey, selectPrompt: setSelectedPromptKey, addPrompt, updatePrompt, removePrompt, selectedPrompt,
     tools, toolsLoading,
+    humeAudioDecisions,
   }), [selectedExample, selectExample, deploymentOptions, deploymentSelectable, availableTransports, effectiveTransport, setTransport, currentSessionId,
        llms, llmsLoading, effectiveSelectedLLMId, selectLLM, addLLM, updateLLM, removeLLM, selectedLLM,
        serviceSettings, setServiceSetting, streamingInput, setStreamingInput,
@@ -470,7 +477,7 @@ export function AppProvider({ children }: Readonly<{ children: ReactNode }>) {
        selectedVoiceId, selectedSessionLanguage, setSelectedSessionLanguage,
        prompts, promptsLoading, promptLayout, promptOverrides, promptEditsStatus, setPromptOverride,
        effectiveSelectedPromptKey, addPrompt, updatePrompt, removePrompt, selectedPrompt,
-       tools, toolsLoading]);
+       tools, toolsLoading, humeAudioDecisions]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useQuery, QueryClient } from "@tanstack/react-query";
+import type { HumeAudioDecisionsCatalog, HumeAudioDecisionsChoice } from "./lib/humeAudioDecisions";
 
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: 1 } },
@@ -172,6 +173,17 @@ export function useDefaultTools(pipelineMode = "") {
   return useQuery<Tool[]>({
     queryKey: ["tools", pipelineMode],
     queryFn: () => fetchJson<Tool[]>(`/api/tools${qs}`),
+  });
+}
+
+/** The example's Hume Audio Decisions presets. Fetched only for an example that offers them. */
+export function useHumeAudioDecisions(pipelineMode: string, enabled: boolean) {
+  return useQuery<HumeAudioDecisionsCatalog>({
+    queryKey: ["hume-audio-decisions", pipelineMode],
+    queryFn: () => fetchJson<HumeAudioDecisionsCatalog>(
+      `/api/hume-audio-decisions?pipeline_mode=${encodeURIComponent(pipelineMode)}`,
+    ),
+    enabled,
   });
 }
 
@@ -391,7 +403,7 @@ export function useVoiceCatalog(
   });
 }
 
-export type SessionConfig = Record<string, string | Record<string, string>>;
+export type SessionConfig = Record<string, string | Record<string, string> | HumeAudioDecisionsChoice>;
 
 export async function createSessionConfig(config: SessionConfig): Promise<string> {
   const res = await fetch("/api/session-config", {

@@ -94,7 +94,9 @@ To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again
 | Speaking rate | `speaking_rate`: `score` from very slow to very fast | the whole turn |
 | Create your own | none, for questions of your own | the whole turn |
 
-A client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `hume_audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
+In the browser, the **Services** tab has an **Audio Decision Model** section: choose Hume or None, pick a preset, and edit its parameters, questions, and guidance. A `noul` question also takes what counts as yes and as no. **Save** keeps the edits in this browser for the next sessions, and **Reset to preset** brings back the preset's own. The controls lock while a session runs. With Hume, the transcript shows each turn's answers below your words, whether or not they reached the LLM: the two highest `noul` answers, then every `choice` and `score` answer, for example `Hume: anger 71% · tone warm 54% · pace 2.9 of 4`.
+
+Another client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `hume_audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
 
 ```json
 {
