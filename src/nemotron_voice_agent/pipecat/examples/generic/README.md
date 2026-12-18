@@ -71,6 +71,85 @@ This example runs with **Cloud**, **Server** (NIM), benchmark-only **Server Perf
 
 For a host-native run, follow [Local Development Without Docker](../../../../../docs/01-getting-started.md#optional-local-development-without-docker).
 
+## Hume Audio Decisions API
+
+Optional, any recipe. With `HUME_API_KEY` set, every session asks the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) questions about the audio of each user turn, and the LLM reads the answers before it replies.
+
+To turn it on:
+
+1. Create a key in your [Hume API key settings](https://cloud.hume.ai/settings/organization/api-keys). Your Hume organization needs Audio Decisions access, which you can request through the [Hume contact form](https://www.hume.ai/contact-form).
+2. Set `HUME_API_KEY` in `.env`, and run the `up` command of your recipe again with `--build`. Every recipe passes `.env` to the app container, and the browser client is built into its image.
+
+To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again. Without the key, the pipeline does not change.
+
+### Presets and your own questions
+
+[`hume_audio_decision_presets.yaml`](hume_audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Emotion.
+
+| Preset | Questions | Hume hears |
+|---|---|---|
+| Emotion | 7 yes/no questions: joy, anger, sadness, disgust, surprise, fear, neutral | the whole turn |
+| Noise | `noise`: yes/no (`noul`) "Is there noise behind the speaker?" | the last 5 seconds of the turn |
+| Language | `language`: `choice` of English or Spanish | the whole turn |
+| Speaking rate | `speaking_rate`: `score` from very slow to very fast | the whole turn |
+| Create your own | none, for questions of your own | the whole turn |
+
+In the browser, the **Services** tab has an **Audio Decision Model** section: choose Hume or None, pick a preset, and edit its parameters, questions, and guidance. A `noul` question also takes what counts as yes and as no. **Save** keeps the edits in this browser for the next sessions, and **Reset to preset** brings back the preset's own. The controls lock while a session runs. With Hume, the transcript shows each turn's answers below your words, whether or not they reached the LLM: the two highest `noul` answers, then every `choice` and `score` answer, for example `Hume: anger 71% · tone warm 54% · pace 2.9 of 4`.
+
+Another client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `hume_audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
+
+```json
+{
+  "hume_audio_decisions": {
+    "model": "hume",
+    "preset": "blank",
+    "threshold": 0.7,
+    "questions": {
+      "frustrated": {
+        "type": "noul",
+        "instructions": "Does the speaker sound frustrated?",
+        "criteria": {"true": "Frustration is audible in the voice", "false": "The speaker sounds calm"}
+      },
+      "pace": {"type": "score", "instructions": "How fast does the speaker talk?", "criteria": ["Slow", "Moderate", "Fast"]}
+    },
+    "guidance": "When the reading has frustrated, apologize once and get to the point."
+  }
+}
+```
+
+- `model`: `hume`, or `none` for a session without Hume.
+- `questions`: 1 to 20 `noul`, `choice`, or `score` questions, keyed by an ID of lowercase letters, digits, and `_`. A `noul` question's `criteria` is optional.
+- `threshold`: a `noul` answer reaches the LLM at or above this share of listeners saying yes, 0 to 1. Without it, the preset's, or 0.6.
+- `clip_seconds`: Hume hears at most the last this many seconds of the turn, 1 to 300. Without it, the preset's.
+- `guidance`: how the reply acts on the answers, up to 2000 characters. It goes into the LLM's instructions.
+
+The server rejects a choice outside Hume's limits with a 400 that says why, and a Hume choice without `HUME_API_KEY`. `GET /api/hume-audio-decisions` returns the presets and whether Hume is available.
+
+### What the LLM reads
+
+When you stop speaking, Pipecat's `HumeAudioClassifier` sends Hume your latest speech, topped up toward 5 seconds with earlier speech of the same turn, and the bot's previous reply as context. The answers go at the head of your message in Pipecat's format and stay in the chat history:
+
+```text
+([noise value=0.85]) my account number is 4417
+```
+
+- A `noul` answer is the share of listeners who would say yes, from 0 to 1. Below the threshold, it is left out.
+- A `choice` answer names the likeliest options, each with its share of listeners.
+- A `score` answer is the mean level listeners would pick, from 0 for the first level.
+- `choice` and `score` answers always reach the LLM. Pipecat does not pass on Hume's rater agreement (`confidence`), so there is no agreement cut-off as on LiveKit.
+
+Pipecat's own instructions tell the LLM how to read the answers, that readings below 0.5 are guesses, and that it must never write readings itself. With Hume on, the example's system prompt moves from the chat context to the LLM service's `system_instruction`, so the LLM gets one system message: the prompt, Pipecat's reading instructions, and the session's guidance.
+
+Each turn has the following costs:
+
+- One Hume API request, which sends the turn's audio to Hume.
+- Up to 2 seconds of added latency: the transcript waits for the answer, then goes on without it.
+- With a Streaming Input (`ws://`) LLM, a turn that carries a reading is sent again at commit, so it loses the prefill head start.
+
+The `generic-assistant/server-perf` recipe reads the same `.env`, so remove `HUME_API_KEY` before you benchmark it.
+
+The app log records the session's preset and questions, and every answer of each turn, including those left out below the threshold, for example `Hume: ([noise value=0.48]), left out below 0.6: noise`. When a request fails, for example with a wrong key or a Hume outage, the log records the error, that turn has no reading, and the session continues.
+
 ## Transcribe ASR
 
 For whole-turn transcription instead of streaming ASR, follow [Run Transcribe With a Server Recipe](../../../../../docs/how-to/configure-asr.md#run-transcribe-with-a-server-recipe) or [Run Transcribe With a Single-GPU Recipe](../../../../../docs/how-to/configure-asr.md#run-transcribe-with-a-single-gpu-recipe). Transcribe does not supply speaker labels.

@@ -9,7 +9,7 @@ import { PanelSection } from "../PanelSection";
 import { StatusRow } from "./StatusRow";
 
 export function SessionSection() {
-  const { availableTransports, selectedTransport, selectedExample } = useApp();
+  const { availableTransports, selectedTransport, selectedExample, humeAudioDecisions } = useApp();
   const selectedTransportLabel =
     availableTransports.find((transport) => transport.id === selectedTransport)?.label ?? selectedTransport;
 
@@ -41,6 +41,12 @@ export function SessionSection() {
       )}
       <StatusRow label="Transport" value={selectedTransportLabel} />
       <StatusRow label="RTVI protocol" value={protocolVersion || "---"} />
+      {humeAudioDecisions.offered && humeAudioDecisions.humeAvailable !== undefined && (
+        <StatusRow
+          label="Audio decisions"
+          value={humeAudioDecisions.model === "hume" ? "Hume" : "None"}
+        />
+      )}
     </PanelSection>
   );
 }

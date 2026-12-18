@@ -38,6 +38,13 @@ from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy
 from pipecat.workers.runner import WorkerRunner
 
 import nemotron_voice_agent.pipecat.runtime.examples_registry as examples_registry
+from nemotron_voice_agent.core.hume_audio_decisions import hume_api_key
+from nemotron_voice_agent.pipecat.examples.generic.hume import (
+    SUMMARY_SYSTEM_INSTRUCTION,
+    create_hume_processors,
+    hume_expression_policy,
+    session_audio_choice,
+)
 from nemotron_voice_agent.pipecat.examples.generic.silent_reply import AddressedReplyMixin, SilentReplyFilter
 from nemotron_voice_agent.pipecat.examples.generic.tools import TOOL_HANDLERS, build_tools_schema
 from nemotron_voice_agent.pipecat.runtime.tracing import IS_TRACING_ENABLED
@@ -215,6 +222,17 @@ async def bot(runner_args: RunnerArguments) -> None:
         f"temperature={'(default)' if temperature is None else temperature}, "
         f"extra_params={extra_params or '(none)'}"
     )
+    messages = build_context_messages(base_system_content, system_prompt)
+    hume_key = hume_api_key()
+    audio_choice = session_audio_choice(body.get("hume_audio_decisions"), hume_key)
+    hume_processors = create_hume_processors(audio_choice, hume_key) if audio_choice else []
+    if audio_choice:
+        # Pipecat writes how to read Hume's answers into the LLM's system instruction, so the prompt moves there
+        # from the context and the LLM gets one system message rather than two.
+        llm_settings.system_instruction = messages.pop(0)["content"]
+        logger.info(
+            f"Hume Audio Decisions: {audio_choice.preset.name} preset, answers {', '.join(audio_choice.questions)}"
+        )
     streaming = is_streaming_llm_url(base_url)
     if multi_speaker_support:
         llm_service = AddressedNvidiaStreamingLLMService if streaming else AddressedNvidiaLLMService
@@ -287,8 +305,6 @@ async def bot(runner_args: RunnerArguments) -> None:
         f"text_transforms=[nemotron_speech_text_transform]"
     )
 
-    messages = build_context_messages(base_system_content, system_prompt)
-
     if tools_enabled:
         context = LLMContext(messages, tools=tools_schema, tool_choice=tool_choice)
     else:
@@ -332,6 +348,7 @@ async def bot(runner_args: RunnerArguments) -> None:
             *audio_recorder.inputs,
             stt,
             *([speaker_processor] if speaker_processor else []),
+            *hume_processors,
             user_aggregator,
             llm,
             *([silent_reply_filter] if silent_reply_filter else []),
@@ -357,7 +374,7 @@ async def bot(runner_args: RunnerArguments) -> None:
                 llm=llm,
                 preserve_prompt_messages=preserve_prompt_messages,
                 recent_turns=CHAT_HISTORY_RECENT_TURNS,
-                summary_system_prompt=system_prompt,
+                summary_system_prompt=system_prompt or (SUMMARY_SYSTEM_INSTRUCTION if audio_choice else ""),
             )
 
     @latency_observer.event_handler("on_first_bot_speech_latency")
@@ -416,6 +433,9 @@ async def bot(runner_args: RunnerArguments) -> None:
         params=build_pipeline_params(
             enable_metrics=True,
             enable_usage_metrics=True,
+            # Expressive conversation writes Hume's answers into the user's messages and teaches the LLM to read them.
+            enable_expressive_conversation=audio_choice is not None,
+            expression_policy=hume_expression_policy(audio_choice) if audio_choice else None,
         ),
         idle_timeout_secs=runner_args.pipeline_idle_timeout_secs,
         observers=with_realtime_observers(latency_observer, transport=transport),

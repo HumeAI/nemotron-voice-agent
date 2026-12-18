@@ -1,0 +1,100 @@
+# Presets of the Hume Audio Decisions API in the Generic Assistant (needs HUME_API_KEY). The UI starts from a preset,
+# and the user can edit its questions, clip, threshold, and guidance. The first preset is the default, which a session
+# without a choice asks. Each preset has:
+#   name          shown in the UI
+#   clip_seconds  optional: Hume hears at most the last this many seconds of each turn, 1 to 300. Without it, up to
+#                 5 minutes
+#   threshold     optional: a noul answer reaches the LLM at or above this share of listeners saying yes, 0 to 1.
+#                 Without it, 0.6. Choice and score answers always reach it
+#   questions     optional: question ID -> question in Hume's format (https://dev.hume.ai/audio-decisions/docs/primitives):
+#                 noul {instructions, criteria: {true, false}, both optional}, choice {instructions, criteria:
+#                 [{name, description}]}, or score {instructions, criteria: [levels, lowest first]}. Without them, the
+#                 user adds them before a session can start
+#   guidance      optional: added to the LLM's instructions, up to 2000 characters. It tells the LLM how the reply acts
+#                 on the reading in parentheses at the head of a user message, such as "([noise value=0.85]) ..."
+audio_decision_presets:
+  emotion:
+    name: Emotion
+    # Expression needs the whole turn.
+    questions:
+      joy:
+        type: noul
+        instructions: Does the speaker sound joyful?
+      anger:
+        type: noul
+        instructions: Does the speaker sound angry?
+      sadness:
+        type: noul
+        instructions: Does the speaker sound sad?
+      disgust:
+        type: noul
+        instructions: Does the speaker sound disgusted?
+      surprise:
+        type: noul
+        instructions: Does the speaker sound surprised?
+      fear:
+        type: noul
+        instructions: Does the speaker sound afraid?
+      neutral:
+        type: noul
+        instructions: Does the speaker sound emotionally neutral?
+    guidance: >-
+      The reading names only the emotions that listeners would clearly hear in the user's voice, and a message without
+      a reading sounded unremarkable. When the reading and the words disagree, believe the reading: "I am very happy"
+      read as sadness is a sad user. Let each emotion shape your reply: acknowledge anger or disgust once and then focus
+      on solving the problem, be gentle with sadness, reassure fear, share joy, and respond naturally to surprise. When
+      the reading names only neutral, answer normally. If the user asks how they sound, tell them in plain words.
+  noise:
+    name: Noise
+    # Noise in the channel is clear from a few seconds.
+    clip_seconds: 5
+    questions:
+      noise:
+        type: noul
+        instructions: Is there noise behind the speaker?
+    guidance: >-
+      You can hear the user's surroundings through the readings. A reading has noise only when listeners would clearly
+      hear noise behind the user, so a message without noise in its reading sounded clear. When the reading has noise,
+      the user is somewhere noisy and their words may have been transcribed wrongly, so treat them with care: keep your
+      reply especially short and clear, and confirm any name, number, or date you heard before acting on it. The first
+      time, also say that it sounds noisy and that a quieter place would help, and do not repeat that suggestion.
+      Without noise in the reading, answer normally. If the user asks whether you can hear noise around them, answer
+      from their latest message, as someone listening: "I can hear some noise behind you" when its reading has noise,
+      and "It sounds quiet where you are" when it does not.
+  language:
+    name: Language
+    # A short reply such as "yes" carries little of the language, so Hume hears the whole turn.
+    questions:
+      language:
+        type: choice
+        instructions: Which language is spoken?
+        criteria:
+          - name: English
+          - name: Spanish
+    guidance: >-
+      Speech recognition can turn speech in one language into words of another, so when the reading's language and the
+      words disagree, believe the reading. When the reading names a language at 0.6 or above, reply in that language,
+      and keep it until a later reading names another at 0.6 or above. If the user asks which language they are
+      speaking, tell them plainly.
+  speaking_rate:
+    name: Speaking rate
+    # The rate is an average over the turn, so Hume hears the whole of it.
+    questions:
+      speaking_rate:
+        type: score
+        instructions: How fast does the speaker talk?
+        criteria:
+          - Very slow
+          - Slow
+          - Moderate
+          - Fast
+          - Very fast
+    guidance: >-
+      The speaking_rate value is where listeners would place the user's pace from 0 to 4: 0 very slow, 1 slow,
+      2 moderate, 3 fast, and 4 very fast. Above 3, the user is likely in a hurry, so answer in one or two short
+      sentences and get straight to the point. Below 1, the user is likely taking their time, so use simple words, give
+      one step at a time, and do not rush them. Otherwise, answer normally. If the user asks how fast they are talking,
+      tell them in plain words.
+  blank:
+    name: Create your own
+    # Starts empty, for questions of your own. Pipecat still teaches the LLM to read the answers.

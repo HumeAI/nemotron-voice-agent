@@ -1994,7 +1994,7 @@ pipecat = [
     { name = "langchain-nvidia-ai-endpoints" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "pipecat-ai", extra = ["nvidia", "openai", "runner", "webrtc", "websocket"] },
+    { name = "pipecat-ai", extra = ["hume", "nvidia", "openai", "runner", "webrtc", "websocket"] },
 ]
 
 [package.metadata]
@@ -2039,7 +2039,7 @@ pipecat = [
     { name = "langchain-nvidia-ai-endpoints", specifier = ">=1.2.1" },
     { name = "opentelemetry-exporter-otlp-proto-grpc", specifier = ">=1.40.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.40.0" },
-    { name = "pipecat-ai", extras = ["nvidia", "silero", "runner", "webrtc", "websocket", "openai"], specifier = "==1.18.0" },
+    { name = "pipecat-ai", extras = ["nvidia", "silero", "runner", "webrtc", "websocket", "openai", "hume"], specifier = "==1.18.0" },
 ]
 
 [[package]]
@@ -2539,6 +2539,9 @@ evals = [
     { name = "rich" },
     { name = "ruff" },
     { name = "typer" },
+]
+hume = [
+    { name = "httpx", extra = ["http2"] },
 ]
 nvidia = [
     { name = "nvidia-riva-client" },
