@@ -71,6 +71,35 @@ This example runs with **Cloud**, **Server** (NIM), benchmark-only **Server Perf
 
 For a host-native run, follow [Local Development Without Docker](../../../../../docs/01-getting-started.md#optional-local-development-without-docker).
 
+## Hume Audio Decisions API
+
+Optional, any recipe. With `HUME_API_KEY` set, every session asks the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) one yes/no (`noul`) question about the audio of each user turn: "Is there noise behind the speaker?" The question is fixed, and the browser has no control for it.
+
+To turn it on:
+
+1. Create a key in your [Hume API key settings](https://cloud.hume.ai/settings/organization/api-keys). Your Hume organization needs Audio Decisions access, which you can request through the [Hume contact form](https://www.hume.ai/contact-form).
+2. Set `HUME_API_KEY` in `.env`, and run the `up` command of your recipe again. Every recipe passes `.env` to the app container.
+
+To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again. Without the key, the pipeline does not change.
+
+When you stop speaking, Pipecat's `HumeAudioClassifier` sends Hume your latest speech, topped up toward 5 seconds with earlier speech of the same turn, and the bot's previous reply as context. Hume answers with the share of listeners who would hear noise, from 0 to 1. The answer goes at the head of your message in Pipecat's format and stays in the chat history:
+
+```text
+([noise value=0.85]) my account number is 4417
+```
+
+The prompt tells the LLM that at 0.6 or above it should keep replies short and clear, confirm names, numbers, and dates before acting, and suggest a quieter place once. Pipecat's own instructions tell the LLM that readings below 0.5 are guesses and that it must never write readings itself. With the key set, the example's system prompt moves from the chat context to the LLM service's `system_instruction`, so the LLM gets one system message: the prompt, Pipecat's reading instructions, and the noise guidance.
+
+Each turn has the following costs:
+
+- One Hume API request, which sends the turn's audio to Hume.
+- Up to 2 seconds of added latency: the transcript waits for the answer, then goes on without it.
+- With a Streaming Input (`ws://`) LLM, a turn that carries a reading is sent again at commit, so it loses the prefill head start.
+
+The `generic-assistant/server-perf` recipe reads the same `.env`, so remove `HUME_API_KEY` before you benchmark it.
+
+The app log records each answer, for example `Hume: ([noise value=0.85])`. When a request fails, for example with a wrong key or a Hume outage, the log records the error, that turn has no reading, and the session continues.
+
 ## Transcribe ASR
 
 For whole-turn transcription instead of streaming ASR, follow [Run Transcribe With a Server Recipe](../../../../../docs/how-to/configure-asr.md#run-transcribe-with-a-server-recipe) or [Run Transcribe With a Single-GPU Recipe](../../../../../docs/how-to/configure-asr.md#run-transcribe-with-a-single-gpu-recipe). Transcribe does not supply speaker labels.

@@ -19,6 +19,7 @@ import asyncio
 
 from dotenv import load_dotenv
 from loguru import logger
+from pipecat.expressive.perception import format_perception
 from pipecat.frames.frames import LLMRunFrame, TTSUpdateSettingsFrame
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
@@ -38,6 +39,12 @@ from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy
 from pipecat.workers.runner import WorkerRunner
 
 import nemotron_voice_agent.pipecat.runtime.examples_registry as examples_registry
+from nemotron_voice_agent.pipecat.examples.generic.hume import (
+    SUMMARY_SYSTEM_INSTRUCTION,
+    create_hume_reader,
+    hume_api_key,
+    hume_expression_policy,
+)
 from nemotron_voice_agent.pipecat.examples.generic.silent_reply import AddressedReplyMixin, SilentReplyFilter
 from nemotron_voice_agent.pipecat.examples.generic.tools import TOOL_HANDLERS, build_tools_schema
 from nemotron_voice_agent.pipecat.runtime.tracing import IS_TRACING_ENABLED
@@ -215,6 +222,14 @@ async def bot(runner_args: RunnerArguments) -> None:
         f"temperature={'(default)' if temperature is None else temperature}, "
         f"extra_params={extra_params or '(none)'}"
     )
+    messages = build_context_messages(base_system_content, system_prompt)
+    hume_key = hume_api_key()
+    hume_reader = create_hume_reader(hume_key) if hume_key else None
+    if hume_reader:
+        # Pipecat writes how to read Hume's answers into the LLM's system instruction, so the prompt moves there
+        # from the context and the LLM gets one system message rather than two.
+        llm_settings.system_instruction = messages.pop(0)["content"]
+        logger.info("Hume Audio Decisions enabled: noise")
     streaming = is_streaming_llm_url(base_url)
     if multi_speaker_support:
         llm_service = AddressedNvidiaStreamingLLMService if streaming else AddressedNvidiaLLMService
@@ -287,8 +302,6 @@ async def bot(runner_args: RunnerArguments) -> None:
         f"text_transforms=[nemotron_speech_text_transform]"
     )
 
-    messages = build_context_messages(base_system_content, system_prompt)
-
     if tools_enabled:
         context = LLMContext(messages, tools=tools_schema, tool_choice=tool_choice)
     else:
@@ -332,6 +345,7 @@ async def bot(runner_args: RunnerArguments) -> None:
             *audio_recorder.inputs,
             stt,
             *([speaker_processor] if speaker_processor else []),
+            *([hume_reader] if hume_reader else []),
             user_aggregator,
             llm,
             *([silent_reply_filter] if silent_reply_filter else []),
@@ -357,7 +371,7 @@ async def bot(runner_args: RunnerArguments) -> None:
                 llm=llm,
                 preserve_prompt_messages=preserve_prompt_messages,
                 recent_turns=CHAT_HISTORY_RECENT_TURNS,
-                summary_system_prompt=system_prompt,
+                summary_system_prompt=system_prompt or (SUMMARY_SYSTEM_INSTRUCTION if hume_reader else ""),
             )
 
     @latency_observer.event_handler("on_first_bot_speech_latency")
@@ -416,6 +430,9 @@ async def bot(runner_args: RunnerArguments) -> None:
         params=build_pipeline_params(
             enable_metrics=True,
             enable_usage_metrics=True,
+            # Expressive conversation writes Hume's answers into the user's messages and teaches the LLM to read them.
+            enable_expressive_conversation=hume_reader is not None,
+            expression_policy=hume_expression_policy() if hume_reader else None,
         ),
         idle_timeout_secs=runner_args.pipeline_idle_timeout_secs,
         observers=with_realtime_observers(latency_observer, transport=transport),
@@ -432,6 +449,8 @@ async def bot(runner_args: RunnerArguments) -> None:
 
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
+        if message.perception:
+            logger.info(f"Hume: {format_perception(message.perception)}")
         await send_rtvi_payloads(task, finalized_turn_payloads(speaker_processor, message))
 
     async def _on_session_start() -> None:

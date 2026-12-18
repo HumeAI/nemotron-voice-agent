@@ -1,7 +1,7 @@
 # Nemotron Voice Agent
 
 > [!NOTE]
-> **This is Hume AI's fork of [NVIDIA-AI-Blueprints/nemotron-voice-agent](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent).** It adds the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) to the LiveKit Generic Assistant. It is a community example, not affiliated with or endorsed by NVIDIA. The upstream project keeps first-class support to open-weights models that can be self-hosted, and the Audio Decisions API is a hosted API, so this integration lives here. Everything below the Hume section is the upstream README.
+> **This is Hume AI's fork of [NVIDIA-AI-Blueprints/nemotron-voice-agent](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent).** It adds the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) to the Generic Assistant on LiveKit and Pipecat. It is a community example, not affiliated with or endorsed by NVIDIA. The upstream project keeps first-class support to open-weights models that can be self-hosted, and the Audio Decisions API is a hosted API, so this integration lives here. Everything below the Hume sections is the upstream README.
 
 ## Hume Audio Decisions on the LiveKit Generic Assistant
 
@@ -38,6 +38,20 @@ Watch the [walkthrough video](https://www.loom.com/share/2ba99d0ac48c42acbdd39c1
 5. Open <http://127.0.0.1:3000>, pick a preset or write your own questions in the **SERVICES** tab, and select **Connect**.
 
 For the Server and Single GPU profiles, follow the [Generic Assistant on LiveKit README](src/nemotron_voice_agent/livekit/examples/generic_assistant/README.md#run-the-example) and set `HUME_API_KEY` in the same `.env`.
+
+## Hume Audio Decisions on the Pipecat Generic Assistant
+
+With `HUME_API_KEY` set in `.env`, every Generic Assistant session on any Pipecat recipe asks the Audio Decisions API one fixed yes/no (`noul`) question about each user turn: "Is there noise behind the speaker?" The answer, the share of listeners who would hear noise, reaches the LLM in front of the user's message and stays in the chat history:
+
+```text
+([noise value=0.85]) my account number is 4417
+```
+
+- At 0.6 or above, the prompt tells the LLM to keep replies short and clear, confirm names, numbers, and dates before acting, and suggest a quieter place once.
+- There is no UI, setting, or preset choice. Without `HUME_API_KEY`, the example runs exactly as upstream.
+- Calls go through Pipecat's `HumeAudioClassifier`. The transcript waits up to 2 seconds for the answer, then goes on without it.
+
+Setup, cost, and failure handling are in the [Generic Assistant README](src/nemotron_voice_agent/pipecat/examples/generic/README.md#hume-audio-decisions-api).
 
 Report issues with the Hume integration on [this fork's issues](https://github.com/HumeAI/nemotron-voice-agent/issues). The integration was first proposed upstream in [NVIDIA-AI-Blueprints/nemotron-voice-agent#249](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent/pull/249).
 
