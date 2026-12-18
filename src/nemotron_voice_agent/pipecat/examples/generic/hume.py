@@ -4,10 +4,10 @@
 """The Hume Audio Decisions API in the Generic Assistant: the session's questions about the user's audio on each turn.
 
 With ``HUME_API_KEY`` set, Pipecat's ``PerceptionReader`` sends Hume each user turn's speech with the session's
-questions, a preset from ``audio_decision_presets.yaml`` or the user's own, and the user aggregator writes the answers
-at the head of the user's message, such as ``([noise value=0.85]) my account number is 4417``. A noul answer below the
-session's threshold is left out. Choice and score answers always reach the LLM, since Pipecat's readings do not carry
-Hume's ``confidence``.
+questions, a preset from ``hume_audio_decision_presets.yaml`` or the user's own, and the user aggregator writes the
+answers at the head of the user's message, such as ``([noise value=0.85]) my account number is 4417``. A noul answer
+below the session's threshold is left out. Choice and score answers always reach the LLM, since Pipecat's readings do
+not carry Hume's ``confidence``.
 """
 
 from pathlib import Path
@@ -19,7 +19,7 @@ from pipecat.expressive.processors.perception_reader import PerceptionQuestion, 
 from pipecat.frames.frames import Frame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-from nemotron_voice_agent.core.audio_decisions import (
+from nemotron_voice_agent.core.hume_audio_decisions import (
     AudioChoice,
     Question,
     example_audio_presets,

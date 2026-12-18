@@ -39,7 +39,7 @@ from livekit.agents import (
 )
 from livekit.plugins import hume
 
-from nemotron_voice_agent.core.audio_decisions import (
+from nemotron_voice_agent.core.hume_audio_decisions import (
     MAX_CLIP_SECONDS,
     MIN_CLIP_SECONDS,
     AudioChoice,
@@ -48,8 +48,8 @@ from nemotron_voice_agent.core.audio_decisions import (
     load_audio_presets,
     validate_audio_choice,
 )
-from nemotron_voice_agent.core.audio_decisions import audio_preset_catalog as core_audio_preset_catalog
-from nemotron_voice_agent.core.audio_decisions import read_audio_choice as core_read_audio_choice
+from nemotron_voice_agent.core.hume_audio_decisions import audio_preset_catalog as core_audio_preset_catalog
+from nemotron_voice_agent.core.hume_audio_decisions import read_audio_choice as core_read_audio_choice
 
 from .scenarios import PROMPTS_FILE
 

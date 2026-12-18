@@ -39,7 +39,7 @@ from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy
 from pipecat.workers.runner import WorkerRunner
 
 import nemotron_voice_agent.pipecat.runtime.examples_registry as examples_registry
-from nemotron_voice_agent.core.audio_decisions import hume_api_key
+from nemotron_voice_agent.core.hume_audio_decisions import hume_api_key
 from nemotron_voice_agent.pipecat.examples.generic.hume import (
     SUMMARY_SYSTEM_INSTRUCTION,
     create_hume_processors,
@@ -225,7 +225,7 @@ async def bot(runner_args: RunnerArguments) -> None:
     )
     messages = build_context_messages(base_system_content, system_prompt)
     hume_key = hume_api_key()
-    audio_choice = session_audio_choice(body.get("audio_decisions"), hume_key)
+    audio_choice = session_audio_choice(body.get("hume_audio_decisions"), hume_key)
     hume_processors = create_hume_processors(audio_choice, hume_key) if audio_choice else []
     if audio_choice:
         # Pipecat writes how to read Hume's answers into the LLM's system instruction, so the prompt moves there

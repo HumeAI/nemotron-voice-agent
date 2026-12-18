@@ -33,13 +33,13 @@ Run:
 
 from dotenv import load_dotenv
 
-from nemotron_voice_agent.core.audio_decisions import (
+from nemotron_voice_agent.core.catalog import NVCF_LLM_BASE_URL
+from nemotron_voice_agent.core.hume_audio_decisions import (
     audio_preset_catalog,
     example_audio_presets,
     hume_api_key,
     validate_audio_choice,
 )
-from nemotron_voice_agent.core.catalog import NVCF_LLM_BASE_URL
 from nemotron_voice_agent.core.paths import REPO_ROOT
 from nemotron_voice_agent.core.service_status import ServiceStatus, probe_http, probe_tcp
 from nemotron_voice_agent.pipecat.runtime.utils import parse_env_bool, parse_env_int
@@ -217,7 +217,7 @@ def _deployment_response(active: dict, options: list[dict]) -> dict:
 # shared across examples, so enforce per example features here.
 _CAPABILITY_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "speaker_labels": ("asr_speaker_diarization",),
-    "hume_audio_decisions": ("audio_decisions",),
+    "hume_audio_decisions": ("hume_audio_decisions",),
 }
 
 
@@ -253,11 +253,11 @@ def _sanitize_session_config(data: dict, fallback_example_key: str = "") -> dict
     if "session_languages" in capabilities and not config.get("asr_language_code"):
         config["asr_language_code"] = examples_registry.default_session_language(example["key"])
     config = filter_session_config(config)
-    if "audio_decisions" in config:
-        config["audio_decisions"] = validate_audio_choice(
-            config["audio_decisions"], _audio_presets(example), noul_criteria=True
+    if "hume_audio_decisions" in config:
+        config["hume_audio_decisions"] = validate_audio_choice(
+            config["hume_audio_decisions"], _audio_presets(example), noul_criteria=True
         )
-        if config["audio_decisions"]["model"] == "hume" and not hume_api_key():
+        if config["hume_audio_decisions"]["model"] == "hume" and not hume_api_key():
             raise ValueError("HUME_API_KEY is not set, and the Audio Decisions model is Hume. Choose None instead.")
     if not example["ui_prompt_layout"]:
         config.pop("prompt_overrides", None)
@@ -1131,7 +1131,7 @@ def create_app(host: str = "localhost", prompt_file: str = "") -> FastAPI:
                     )
         return prompts
 
-    @app.get("/api/audio-decisions")
+    @app.get("/api/hume-audio-decisions")
     async def get_audio_decisions(pipeline_mode: str = Query(default="")):
         """Return the example's Hume Audio Decisions presets, and whether Hume is available."""
         example = _bind_example_context_by_key(pipeline_mode or fallback_example_key)

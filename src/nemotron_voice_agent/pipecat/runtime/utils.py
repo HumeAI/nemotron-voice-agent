@@ -68,7 +68,7 @@ def service_recipe() -> str:
 
 
 _SLOT_AGNOSTIC_KEYS: frozenset[str] = frozenset(
-    {"pipeline_mode", "prompt_key", "prompt_content", "prompt_overrides", "tool_choice", "audio_decisions"}
+    {"pipeline_mode", "prompt_key", "prompt_content", "prompt_overrides", "tool_choice", "hume_audio_decisions"}
 )
 
 

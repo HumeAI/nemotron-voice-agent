@@ -47,7 +47,7 @@ With `HUME_API_KEY` set in `.env`, every Generic Assistant session on any Pipeca
 ([noise value=0.85]) my account number is 4417
 ```
 
-- Presets: Noise (the default), Emotion, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, through the `audio_decisions` field of its session config.
+- Presets: Noise (the default), Emotion, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, through the `hume_audio_decisions` field of its session config.
 - A `noul` answer below the session's threshold (0.6 by default) is left out. `choice` and `score` answers always reach the LLM.
 - Without `HUME_API_KEY`, the example runs exactly as upstream.
 - Calls go through Pipecat's `HumeAudioClassifier`. The transcript waits up to 2 seconds for the answer, then goes on without it.

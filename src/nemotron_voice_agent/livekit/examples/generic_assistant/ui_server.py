@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from livekit import api
 
-from nemotron_voice_agent.core.audio_decisions import MAX_CHOICE_BYTES
+from nemotron_voice_agent.core.hume_audio_decisions import MAX_CHOICE_BYTES
 from nemotron_voice_agent.core.paths import REPO_ROOT
 from nemotron_voice_agent.livekit.runtime.credentials import DEFAULT_STATE_DIR, apply_to_environ
 

@@ -84,7 +84,7 @@ To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again
 
 ### Presets and your own questions
 
-[`audio_decision_presets.yaml`](audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Noise.
+[`hume_audio_decision_presets.yaml`](hume_audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Noise.
 
 | Preset | Questions | Hume hears |
 |---|---|---|
@@ -94,11 +94,11 @@ To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again
 | Speaking rate | `speaking_rate`: `score` from very slow to very fast | the whole turn |
 | Create your own | none, for questions of your own | the whole turn |
 
-A client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
+A client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `hume_audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
 
 ```json
 {
-  "audio_decisions": {
+  "hume_audio_decisions": {
     "model": "hume",
     "preset": "blank",
     "threshold": 0.7,
@@ -121,7 +121,7 @@ A client picks a preset, and can replace its questions, threshold, clip, and gui
 - `clip_seconds`: Hume hears at most the last this many seconds of the turn, 1 to 300. Without it, the preset's.
 - `guidance`: how the reply acts on the answers, up to 2000 characters. It goes into the LLM's instructions.
 
-The server rejects a choice outside Hume's limits with a 400 that says why, and a Hume choice without `HUME_API_KEY`. `GET /api/audio-decisions` returns the presets and whether Hume is available.
+The server rejects a choice outside Hume's limits with a 400 that says why, and a Hume choice without `HUME_API_KEY`. `GET /api/hume-audio-decisions` returns the presets and whether Hume is available.
 
 ### What the LLM reads
 

@@ -31,7 +31,7 @@ DEFAULT_AGREEMENT = 0.3
 
 MODELS = ("hume", "none")
 # The file, beside an example's module, that holds the example's presets under `audio_decision_presets`.
-PRESETS_FILE_NAME = "audio_decision_presets.yaml"
+PRESETS_FILE_NAME = "hume_audio_decision_presets.yaml"
 PRIMITIVES = ("noul", "choice", "score")  # the question types that both frameworks' Hume clients send
 
 # Hume's limits, from https://dev.hume.ai/audio-decisions/docs/limits-and-errors.
@@ -327,11 +327,11 @@ def validate_audio_choice(raw: object, presets: Mapping[str, AudioPreset], *, no
         ValueError: A field has the wrong type or value. The message says why, for the UI.
     """
     if not isinstance(raw, Mapping) or raw.get("model") not in MODELS:
-        raise ValueError(f"audio_decisions.model must be one of {', '.join(MODELS)}")
+        raise ValueError(f"the Audio Decisions model must be one of {', '.join(MODELS)}")
     if raw["model"] == "none":
         return {"model": "none"}
     if not isinstance(raw.get("preset"), str) or raw["preset"] not in presets:
-        raise ValueError(f"audio_decisions.preset must be one of {', '.join(presets)}")
+        raise ValueError(f"the Audio Decisions preset must be one of {', '.join(presets)}")
     preset = presets[raw["preset"]]
     return {
         "model": "hume",
