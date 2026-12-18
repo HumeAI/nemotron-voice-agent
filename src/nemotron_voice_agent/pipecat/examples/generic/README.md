@@ -73,7 +73,7 @@ For a host-native run, follow [Local Development Without Docker](../../../../../
 
 ## Hume Audio Decisions API
 
-Optional, any recipe. With `HUME_API_KEY` set, every session asks the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) one yes/no (`noul`) question about the audio of each user turn: "Is there noise behind the speaker?" The question is fixed, and the browser has no control for it.
+Optional, any recipe. With `HUME_API_KEY` set, every session asks the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) questions about the audio of each user turn, and the LLM reads the answers before it replies.
 
 To turn it on:
 
@@ -82,13 +82,61 @@ To turn it on:
 
 To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again. Without the key, the pipeline does not change.
 
-When you stop speaking, Pipecat's `HumeAudioClassifier` sends Hume your latest speech, topped up toward 5 seconds with earlier speech of the same turn, and the bot's previous reply as context. Hume answers with the share of listeners who would hear noise, from 0 to 1. The answer goes at the head of your message in Pipecat's format and stays in the chat history:
+### Presets and your own questions
+
+[`audio_decision_presets.yaml`](audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Noise.
+
+| Preset | Questions | Hume hears |
+|---|---|---|
+| Noise | `noise`: yes/no (`noul`) "Is there noise behind the speaker?" | the last 5 seconds of the turn |
+| Emotion | 7 yes/no questions: joy, anger, sadness, disgust, surprise, fear, neutral | the whole turn |
+| Language | `language`: `choice` of English or Spanish | the whole turn |
+| Speaking rate | `speaking_rate`: `score` from very slow to very fast | the whole turn |
+| Create your own | none, for questions of your own | the whole turn |
+
+A client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
+
+```json
+{
+  "audio_decisions": {
+    "model": "hume",
+    "preset": "blank",
+    "threshold": 0.7,
+    "questions": {
+      "frustrated": {
+        "type": "noul",
+        "instructions": "Does the speaker sound frustrated?",
+        "criteria": {"true": "Frustration is audible in the voice", "false": "The speaker sounds calm"}
+      },
+      "pace": {"type": "score", "instructions": "How fast does the speaker talk?", "criteria": ["Slow", "Moderate", "Fast"]}
+    },
+    "guidance": "When the reading has frustrated, apologize once and get to the point."
+  }
+}
+```
+
+- `model`: `hume`, or `none` for a session without Hume.
+- `questions`: 1 to 20 `noul`, `choice`, or `score` questions, keyed by an ID of lowercase letters, digits, and `_`. A `noul` question's `criteria` is optional.
+- `threshold`: a `noul` answer reaches the LLM at or above this share of listeners saying yes, 0 to 1. Without it, the preset's, or 0.6.
+- `clip_seconds`: Hume hears at most the last this many seconds of the turn, 1 to 300. Without it, the preset's.
+- `guidance`: how the reply acts on the answers, up to 2000 characters. It goes into the LLM's instructions.
+
+The server rejects a choice outside Hume's limits with a 400 that says why, and a Hume choice without `HUME_API_KEY`. `GET /api/audio-decisions` returns the presets and whether Hume is available.
+
+### What the LLM reads
+
+When you stop speaking, Pipecat's `HumeAudioClassifier` sends Hume your latest speech, topped up toward 5 seconds with earlier speech of the same turn, and the bot's previous reply as context. The answers go at the head of your message in Pipecat's format and stay in the chat history:
 
 ```text
 ([noise value=0.85]) my account number is 4417
 ```
 
-The prompt tells the LLM that at 0.6 or above it should keep replies short and clear, confirm names, numbers, and dates before acting, and suggest a quieter place once. Pipecat's own instructions tell the LLM that readings below 0.5 are guesses and that it must never write readings itself. With the key set, the example's system prompt moves from the chat context to the LLM service's `system_instruction`, so the LLM gets one system message: the prompt, Pipecat's reading instructions, and the noise guidance.
+- A `noul` answer is the share of listeners who would say yes, from 0 to 1. Below the threshold, it is left out.
+- A `choice` answer names the likeliest options, each with its share of listeners.
+- A `score` answer is the mean level listeners would pick, from 0 for the first level.
+- `choice` and `score` answers always reach the LLM. Pipecat does not pass on Hume's rater agreement (`confidence`), so there is no agreement cut-off as on LiveKit.
+
+Pipecat's own instructions tell the LLM how to read the answers, that readings below 0.5 are guesses, and that it must never write readings itself. With Hume on, the example's system prompt moves from the chat context to the LLM service's `system_instruction`, so the LLM gets one system message: the prompt, Pipecat's reading instructions, and the session's guidance.
 
 Each turn has the following costs:
 
@@ -98,7 +146,7 @@ Each turn has the following costs:
 
 The `generic-assistant/server-perf` recipe reads the same `.env`, so remove `HUME_API_KEY` before you benchmark it.
 
-The app log records each answer, for example `Hume: ([noise value=0.85])`. When a request fails, for example with a wrong key or a Hume outage, the log records the error, that turn has no reading, and the session continues.
+The app log records the session's preset and questions, and each turn's answers, for example `Hume: ([noise value=0.85])`. When a request fails, for example with a wrong key or a Hume outage, the log records the error, that turn has no reading, and the session continues.
 
 ## Transcribe ASR
 

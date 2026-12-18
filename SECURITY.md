@@ -1,7 +1,7 @@
 ## Security
 
 > [!NOTE]
-> This is Hume AI's fork. Report a vulnerability in the Hume Audio Decisions integration (`audio_decisions.py` and its UI in the LiveKit Generic Assistant) to Hume at [security@hume.ai](mailto:security@hume.ai). Report anything else to NVIDIA as described below.
+> This is Hume AI's fork. Report a vulnerability in the Hume Audio Decisions integration (`core/audio_decisions.py`, the LiveKit Generic Assistant's `audio_decisions.py` and its UI, and the Pipecat Generic Assistant's `hume.py`) to Hume at [security@hume.ai](mailto:security@hume.ai). Report anything else to NVIDIA as described below.
 
 NVIDIA is dedicated to the security and trust of our software products and services, including all source code repositories managed through our organization.
 

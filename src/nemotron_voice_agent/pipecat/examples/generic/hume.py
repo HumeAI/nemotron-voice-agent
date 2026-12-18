@@ -1,56 +1,133 @@
 # SPDX-FileCopyrightText: Copyright (c) 2024-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""The Hume Audio Decisions API in the Generic Assistant: whether there is noise behind the user on each turn.
+"""The Hume Audio Decisions API in the Generic Assistant: the session's questions about the user's audio on each turn.
 
-With ``HUME_API_KEY`` set, Pipecat's ``PerceptionReader`` sends Hume each user turn's speech, and the user aggregator
-writes Hume's answer at the head of the user's message, such as ``([noise value=0.85]) my account number is 4417``.
-The question and the guidance are the Noise preset of the LiveKit Generic Assistant.
+With ``HUME_API_KEY`` set, Pipecat's ``PerceptionReader`` sends Hume each user turn's speech with the session's
+questions, a preset from ``audio_decision_presets.yaml`` or the user's own, and the user aggregator writes the answers
+at the head of the user's message, such as ``([noise value=0.85]) my account number is 4417``. A noul answer below the
+session's threshold is left out. Choice and score answers always reach the LLM, since Pipecat's readings do not carry
+Hume's ``confidence``.
 """
 
-import os
-from collections.abc import Mapping
+from pathlib import Path
 
-from pipecat.classifiers.base_classifier import YesNoQuestion
+from pipecat.classifiers.base_classifier import ChoiceQuestion, ClassifierQuestion, ScoreQuestion, YesNoQuestion
 from pipecat.classifiers.hume.audio_decisions.classifier import HumeAudioClassifier
 from pipecat.expressive.policy import ExpressionPolicy
 from pipecat.expressive.processors.perception_reader import PerceptionQuestion, PerceptionReader, PerceptionSource
+from pipecat.frames.frames import Frame, TranscriptionFrame
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-# A noise answer at or above this share of listeners hearing noise changes the reply.
-NOISE_THRESHOLD = 0.6
-
-QUESTIONS = {
-    "noise": PerceptionQuestion(
-        question=YesNoQuestion(instructions="Is there noise behind the speaker?"),
-        description="The share of listeners who would hear noise behind the user, from 0 to 1.",
-    ),
-}
-
-GUIDANCE = (
-    f"When the reading's noise is {NOISE_THRESHOLD:g} or above, the user is somewhere noisy and their words may "
-    "have been transcribed wrongly, so treat them with care: keep your reply especially short and clear, and confirm "
-    "any name, number, or date you heard before acting on it. The first time, also say that it sounds noisy and that "
-    "a quieter place would help, and do not repeat that suggestion. Below that, answer normally. If the user asks "
-    "whether you can hear noise around them, tell them plainly."
+from nemotron_voice_agent.core.audio_decisions import (
+    AudioChoice,
+    Question,
+    example_audio_presets,
+    read_audio_choice,
+    validate_audio_choice,
 )
+
+# Pipecat's HumeAudioClassifier sends a noul question's criteria.
+AUDIO_PRESETS = example_audio_presets(Path(__file__).parent, noul_criteria=True)
 
 # The history summarizer's own system instruction. With Hume on, the prompt is the LLM's system instruction, which a
 # summary request would otherwise inherit, along with its reply-length limits.
 SUMMARY_SYSTEM_INSTRUCTION = "You summarize conversations. Follow the instructions in the user's message."
 
 
-def hume_api_key(env: Mapping[str, str] = os.environ) -> str:
-    """Return ``HUME_API_KEY``, or an empty string when it is unset or blank."""
-    return env.get("HUME_API_KEY", "").strip()
+class ClippedHumeAudioClassifier(HumeAudioClassifier):
+    """A ``HumeAudioClassifier`` that hears at most the last ``clip_seconds`` of each turn."""
+
+    def __init__(self, *, clip_seconds: float | None, **kwargs):
+        """Hear at most ``clip_seconds``, or up to Hume's limit for None, and build the classifier from ``kwargs``."""
+        self._clip_seconds = clip_seconds  # first: the base class may read the clip lengths while it starts
+        super().__init__(**kwargs)
+
+    @property
+    def max_audio_secs(self) -> float:
+        """The preset's clip, or Hume's limit."""
+        return self._clip_seconds or super().max_audio_secs
+
+    @property
+    def preferred_audio_secs(self) -> float:
+        """Hume's preferred length, within the clip."""
+        return min(super().preferred_audio_secs, self.max_audio_secs)
 
 
-def create_hume_reader(api_key: str) -> PerceptionReader:
-    """Return the reader that asks Hume the questions about each user turn, for between the STT and the aggregator."""
-    return PerceptionReader(
-        sources=[PerceptionSource(classifier=HumeAudioClassifier(api_key=api_key), questions=QUESTIONS)]
+class NoulThresholdFilter(FrameProcessor):
+    """Leaves the noul answers below the threshold out of each transcription's reading."""
+
+    def __init__(self, *, noul_names: set[str], threshold: float, **kwargs):
+        """Filter the signals named ``noul_names`` at ``threshold``."""
+        super().__init__(**kwargs)
+        self._noul_names = noul_names
+        self._threshold = threshold
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        """Drop unclear noul signals from a transcription's perception, then pass every frame on."""
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame) and frame.perception:
+            frame.perception = [
+                signal
+                for signal in frame.perception
+                if signal.name not in self._noul_names or (signal.value or 0.0) >= self._threshold
+            ] or None
+        await self.push_frame(frame, direction)
+
+
+def _classifier_question(question: Question) -> ClassifierQuestion:
+    if question["type"] == "choice":
+        options = {option["name"]: option.get("description") for option in question["criteria"]}
+        return ChoiceQuestion(instructions=question["instructions"], options=options)
+    if question["type"] == "score":
+        return ScoreQuestion(instructions=question["instructions"], levels=list(question["criteria"]))
+    criteria = question.get("criteria") or {}
+    return YesNoQuestion(instructions=question["instructions"], yes=criteria.get("true"), no=criteria.get("false"))
+
+
+def _description(question: Question, threshold: float) -> str:
+    """How the LLM reads the question's signal."""
+    if question["type"] == "choice":
+        return f'Answers "{question["instructions"]}": the likeliest options, each with its share of listeners.'
+    if question["type"] == "score":
+        levels = ", ".join(f"{index} {level}" for index, level in enumerate(question["criteria"]))
+        return f'Answers "{question["instructions"]}": the mean level listeners would pick, from {levels}.'
+    return (
+        f'The share of listeners who would answer yes to "{question["instructions"]}", from 0 to 1. It appears only '
+        f"at {threshold:g} or above."
     )
 
 
-def hume_expression_policy() -> ExpressionPolicy:
-    """Return the policy whose guidance tells the LLM how to act on Hume's answers."""
-    return ExpressionPolicy(guidance=[GUIDANCE])
+def session_audio_choice(raw: object, api_key: str) -> AudioChoice | None:
+    """Return the session's Hume settings, the default preset's without a choice, or None for no audio decisions.
+
+    The choice is validated again here: a WebRTC offer's request data reaches the bot without the server's checks.
+
+    Raises:
+        ValueError: The choice does not fit Hume's limits.
+    """
+    if not api_key:
+        return None
+    choice = validate_audio_choice(raw, AUDIO_PRESETS, noul_criteria=True) if raw is not None else None
+    return read_audio_choice(choice, AUDIO_PRESETS, True)
+
+
+def create_hume_processors(choice: AudioChoice, api_key: str) -> list[FrameProcessor]:
+    """Return the processors that ask Hume the session's questions, for between the STT and the user aggregator."""
+    questions = {
+        name: PerceptionQuestion(
+            question=_classifier_question(question), description=_description(question, choice.threshold)
+        )
+        for name, question in choice.questions.items()
+    }
+    classifier = ClippedHumeAudioClassifier(clip_seconds=choice.clip_seconds, api_key=api_key)
+    noul_names = {name for name, question in choice.questions.items() if question["type"] == "noul"}
+    return [
+        PerceptionReader(sources=[PerceptionSource(classifier=classifier, questions=questions)]),
+        NoulThresholdFilter(noul_names=noul_names, threshold=choice.threshold),
+    ]
+
+
+def hume_expression_policy(choice: AudioChoice) -> ExpressionPolicy:
+    """Return the policy whose guidance tells the LLM how to act on the session's answers."""
+    return ExpressionPolicy(guidance=[choice.guidance] if choice.guidance else [])

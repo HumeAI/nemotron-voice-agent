@@ -41,17 +41,18 @@ For the Server and Single GPU profiles, follow the [Generic Assistant on LiveKit
 
 ## Hume Audio Decisions on the Pipecat Generic Assistant
 
-With `HUME_API_KEY` set in `.env`, every Generic Assistant session on any Pipecat recipe asks the Audio Decisions API one fixed yes/no (`noul`) question about each user turn: "Is there noise behind the speaker?" The answer, the share of listeners who would hear noise, reaches the LLM in front of the user's message and stays in the chat history:
+With `HUME_API_KEY` set in `.env`, every Generic Assistant session on any Pipecat recipe asks the Audio Decisions API questions about each user turn. The answers reach the LLM in front of the user's message and stay in the chat history:
 
 ```text
 ([noise value=0.85]) my account number is 4417
 ```
 
-- At 0.6 or above, the prompt tells the LLM to keep replies short and clear, confirm names, numbers, and dates before acting, and suggest a quieter place once.
-- There is no UI, setting, or preset choice. Without `HUME_API_KEY`, the example runs exactly as upstream.
+- Presets: Noise (the default), Emotion, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, through the `audio_decisions` field of its session config.
+- A `noul` answer below the session's threshold (0.6 by default) is left out. `choice` and `score` answers always reach the LLM.
+- Without `HUME_API_KEY`, the example runs exactly as upstream.
 - Calls go through Pipecat's `HumeAudioClassifier`. The transcript waits up to 2 seconds for the answer, then goes on without it.
 
-Setup, cost, and failure handling are in the [Generic Assistant README](src/nemotron_voice_agent/pipecat/examples/generic/README.md#hume-audio-decisions-api).
+Setup, the session config, cost, and failure handling are in the [Generic Assistant README](src/nemotron_voice_agent/pipecat/examples/generic/README.md#hume-audio-decisions-api).
 
 Report issues with the Hume integration on [this fork's issues](https://github.com/HumeAI/nemotron-voice-agent/issues). The integration was first proposed upstream in [NVIDIA-AI-Blueprints/nemotron-voice-agent#249](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent/pull/249).
 

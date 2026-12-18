@@ -19,17 +19,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
-import re
 import time
 from collections import deque
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping
-from dataclasses import dataclass
 from fractions import Fraction
-from pathlib import Path
 from typing import Any
 
-import yaml
 from livekit import rtc
 from livekit.agents import (
     AgentSession,
@@ -44,6 +39,18 @@ from livekit.agents import (
 )
 from livekit.plugins import hume
 
+from nemotron_voice_agent.core.audio_decisions import (
+    MAX_CLIP_SECONDS,
+    MIN_CLIP_SECONDS,
+    AudioChoice,
+    Question,
+    hume_api_key,
+    load_audio_presets,
+    validate_audio_choice,
+)
+from nemotron_voice_agent.core.audio_decisions import audio_preset_catalog as core_audio_preset_catalog
+from nemotron_voice_agent.core.audio_decisions import read_audio_choice as core_read_audio_choice
+
 from .scenarios import PROMPTS_FILE
 
 log = logging.getLogger("generic-assistant-livekit")
@@ -51,290 +58,28 @@ log = logging.getLogger("generic-assistant-livekit")
 # Hume's answers, keyed by decision name. Empty when Hume gave none.
 Reading = Mapping[str, llm.DecisionResult]
 
-MAX_CLIP_SECONDS = 300.0  # Hume takes 1 second to 5 minutes per request, so a longer clip sends its last 5 minutes
-MIN_CLIP_SECONDS = 1.0  # Hume rejects shorter audio
 # Between turns, the audio kept covers the lead-in, and the time that voice activity detection takes to report speech.
 IDLE_BUFFER_SECONDS = 2.0
 LEAD_IN_SECONDS = 0.5  # a clip starts this long before the turn's first speech, so a short reply reaches the minimum
-# Only clear answers reach the LLM, so a tag carries what the reply should act on and nothing else. Hume recommends no
-# cut-offs, so each session sets its own, starting from the preset's or these: a noul answer at or above this share
-# of raters saying yes,
-DEFAULT_THRESHOLD = 0.6
-# and a choice or score answer at or above this rater agreement, Hume's `confidence`. Hume's example of a clear lead,
-# 54% against 39% of three options, has a confidence of 0.31.
-DEFAULT_AGREEMENT = 0.3
 WAIT_LIMIT_SECONDS = 2.0  # how long after the user stops speaking the reply waits for the answer
 
-
-MODELS = ("hume", "none")
-PRIMITIVES = ("noul", "choice", "score")  # the question types that LiveKit's Hume plugin sends
-
-# Hume's limits, from its API reference.
-MAX_QUESTIONS = 20  # noul, choice, and score questions together
-MAX_INSTRUCTIONS_CHARS = 500
-MAX_CONTEXT_CHARS = 1000
-MAX_GUIDANCE_CHARS = 2000  # ours, not Hume's: it goes into the LLM's prompt
-CHOICE_OPTIONS = (2, 20)
-MAX_OPTION_NAME_CHARS = 50
-MAX_OPTION_DESCRIPTION_CHARS = 100
-SCORE_LEVELS = (2, 10)
-MAX_LEVEL_CHARS = 150
-MAX_QUESTION_ID_CHARS = 40  # ours, not Hume's
-# Stricter than Hume, which takes any ID: the ID labels the answer in the LLM's tag.
-QUESTION_ID = re.compile(rf"[a-z][a-z0-9_]{{0,{MAX_QUESTION_ID_CHARS - 1}}}")
-# The most that a valid choice takes in a request body, for the UI server's limit: every text at its limit, at 6 bytes
-# a character (a JSON `\u` escape), and 64 bytes for the JSON around each question and option.
-_MAX_QUESTION_CHARS = (
-    MAX_QUESTION_ID_CHARS
-    + MAX_INSTRUCTIONS_CHARS
-    + max(
-        CHOICE_OPTIONS[1] * (MAX_OPTION_NAME_CHARS + MAX_OPTION_DESCRIPTION_CHARS),
-        SCORE_LEVELS[1] * MAX_LEVEL_CHARS,
-    )
-)
-MAX_CHOICE_BYTES = 6 * (MAX_QUESTIONS * _MAX_QUESTION_CHARS + MAX_CONTEXT_CHARS + MAX_GUIDANCE_CHARS) + 64 * (
-    MAX_QUESTIONS * (1 + CHOICE_OPTIONS[1]) + 1
-)
-
-Question = dict[str, Any]
-
-
-@dataclass(frozen=True)
-class AudioPreset:
-    """A preset of the slot: questions for Hume, and how the reply acts on the answers."""
-
-    id: str
-    name: str
-    tag: str  # labels the clear answers in front of a user message, such as "Emotion" in "[Emotion: sadness 99%] ..."
-    clip_seconds: float | None  # Hume hears only the last this many seconds of each turn. None for the whole turn
-    threshold: float  # a noul answer reaches the LLM at or above this share of raters saying yes
-    agreement: float  # a choice or score answer reaches the LLM at or above this confidence
-    context: str  # what Hume reads about the recording along with each question
-    questions: dict[str, Question]  # question ID -> question in Hume's format. Empty for a preset that starts blank
-    guidance: str
-
-
-@dataclass(frozen=True)
-class AudioChoice:
-    """The session's Hume settings, which the user may have edited from the preset's."""
-
-    preset: AudioPreset
-    clip_seconds: float | None
-    threshold: float
-    agreement: float
-    context: str
-    questions: dict[str, Question]
-    guidance: str
-
-    @classmethod
-    def of(cls, preset: AudioPreset) -> AudioChoice:
-        """Return the preset's own settings."""
-        return cls(
-            preset,
-            preset.clip_seconds,
-            preset.threshold,
-            preset.agreement,
-            preset.context,
-            preset.questions,
-            preset.guidance,
-        )
-
-
-def _text(raw: object, limit: int, what: str) -> str:
-    if not isinstance(raw, str) or not raw.strip() or len(raw.strip()) > limit:
-        raise ValueError(f"{what} must be text of 1 to {limit} characters")
-    return raw.strip()
-
-
-def _distinct(values: list[str], what: str) -> list[str]:
-    if len(set(values)) != len(values):
-        raise ValueError(f"{what} must be distinct")
-    return values
-
-
-def _count(raw: object, bounds: tuple[int, int], what: str) -> list[Any]:
-    if not isinstance(raw, list) or not bounds[0] <= len(raw) <= bounds[1]:
-        raise ValueError(f"{what} must number {bounds[0]} to {bounds[1]}")
-    return raw
-
-
-def question(question_id: str, raw: object) -> Question:
-    """Return a question in Hume's format, trimmed.
-
-    Raises:
-        ValueError: The question does not fit Hume's limits, or LiveKit's Hume plugin cannot send it.
-    """
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"question {question_id!r} must be an object")
-    kind = raw.get("type")
-    if kind not in PRIMITIVES:
-        raise ValueError(f"question {question_id!r} must have a type of {', '.join(PRIMITIVES)}")
-    instructions = _text(raw.get("instructions"), MAX_INSTRUCTIONS_CHARS, f"the instructions of {question_id!r}")
-    if kind == "noul":
-        return {"type": kind, "instructions": instructions}
-    if kind == "choice":
-        options = []
-        for option in _count(raw.get("criteria"), CHOICE_OPTIONS, f"the options of {question_id!r}"):
-            option = option if isinstance(option, Mapping) else {}
-            name = _text(option.get("name"), MAX_OPTION_NAME_CHARS, f"an option name of {question_id!r}")
-            description = option.get("description", "")  # only a missing one is empty, not `0`, `false`, or `[]`
-            if not isinstance(description, str):
-                raise ValueError(f"the description of {name!r} must be text")
-            options.append(
-                {"name": name}
-                | (
-                    {"description": _text(description, MAX_OPTION_DESCRIPTION_CHARS, f"the description of {name!r}")}
-                    if description.strip()
-                    else {}
-                )
-            )
-        _distinct([option["name"] for option in options], f"the option names of {question_id!r}")
-        return {"type": kind, "instructions": instructions, "criteria": options}
-    levels = [
-        _text(level, MAX_LEVEL_CHARS, f"a level of {question_id!r}")
-        for level in _count(raw.get("criteria"), SCORE_LEVELS, f"the levels of {question_id!r}")
-    ]
-    return {"type": kind, "instructions": instructions, "criteria": _distinct(levels, f"the levels of {question_id!r}")}
-
-
-def questions(raw: object) -> dict[str, Question]:
-    """Return the questions in Hume's format, keyed by ID.
-
-    Raises:
-        ValueError: There are none or too many, or an ID or a question is not usable.
-    """
-    if not isinstance(raw, Mapping) or not raw:
-        raise ValueError("Hume needs at least one question")
-    if len(raw) > MAX_QUESTIONS:
-        raise ValueError(f"Hume answers at most {MAX_QUESTIONS} questions")
-    for question_id in raw:
-        if not isinstance(question_id, str) or not QUESTION_ID.fullmatch(question_id):
-            raise ValueError(
-                f"question ID {question_id!r} must start with a lowercase letter and use only a-z, 0-9 and _, "
-                "up to 40 characters"
-            )
-    return {question_id: question(question_id, entry) for question_id, entry in raw.items()}
-
-
-def context(raw: object) -> str:
-    """Return the request's context, trimmed. Empty for none.
-
-    Raises:
-        ValueError: The context is not text, or is longer than Hume takes.
-    """
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return ""
-    return _text(raw, MAX_CONTEXT_CHARS, "the context")
-
-
-def guidance(raw: object) -> str:
-    """Return how the reply acts on the answers, trimmed. Empty for none.
-
-    Raises:
-        ValueError: The guidance is not text, or is longer than `MAX_GUIDANCE_CHARS`.
-    """
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return ""
-    return _text(raw, MAX_GUIDANCE_CHARS, "the guidance")
-
-
-def clip_seconds(raw: object) -> float | None:
-    """Return how many seconds at the end of each turn Hume hears, or None for the whole turn.
-
-    Raises:
-        ValueError: The value is not a number from `MIN_CLIP_SECONDS` to `MAX_CLIP_SECONDS`.
-    """
-    if raw is None:
-        return None
-    if isinstance(raw, bool) or not isinstance(raw, int | float) or not MIN_CLIP_SECONDS <= raw <= MAX_CLIP_SECONDS:
-        raise ValueError(
-            f"the clip must be {MIN_CLIP_SECONDS:g} to {MAX_CLIP_SECONDS:g} seconds, or null for the whole turn"
-        )
-    return float(raw)
-
-
-def cut_off(raw: object, what: str) -> float:
-    """Return a cut-off for answers to reach the LLM: the noul `threshold` or the choice and score `agreement`.
-
-    Raises:
-        ValueError: The value is not a number from 0 to 1.
-    """
-    if isinstance(raw, bool) or not isinstance(raw, int | float) or not 0 <= raw <= 1:
-        raise ValueError(f"the {what} must be a number from 0 to 1")
-    return float(raw)
-
-
-def load_audio_presets(prompts_file: Path = PROMPTS_FILE) -> dict[str, AudioPreset]:
-    """Return the presets of the slot from the prompt catalog, in catalog order."""
-    raw = yaml.safe_load(prompts_file.read_text())["audio_decision_presets"]
-    return {
-        preset_id: AudioPreset(
-            id=preset_id,
-            name=entry["name"],
-            tag=entry.get("tag", entry["name"]),
-            clip_seconds=clip_seconds(entry.get("clip_seconds")),
-            threshold=cut_off(entry.get("threshold", DEFAULT_THRESHOLD), "threshold"),
-            agreement=cut_off(entry.get("agreement", DEFAULT_AGREEMENT), "agreement"),
-            context=context(entry.get("context")),
-            # A session needs a question, but a preset may start without one for the user to add.
-            questions=questions(entry["questions"]) if entry.get("questions") else {},
-            guidance=guidance(entry.get("guidance")),
-        )
-        for preset_id, entry in raw.items()
-    }
-
-
-AUDIO_PRESETS = load_audio_presets()
-DEFAULT_AUDIO_PRESET = next(iter(AUDIO_PRESETS))
+# LiveKit's Hume plugin does not send a noul question's criteria.
+AUDIO_PRESETS = load_audio_presets(PROMPTS_FILE, noul_criteria=False)
 
 
 def audio_preset_catalog() -> list[dict[str, Any]]:
     """Return what the Services tab needs to offer the presets."""
-    return [
-        {
-            "id": preset.id,
-            "name": preset.name,
-            "clip_seconds": preset.clip_seconds,
-            "threshold": preset.threshold,
-            "agreement": preset.agreement,
-            "context": preset.context,
-            "guidance": preset.guidance,
-            "questions": preset.questions,
-            "default": preset.id == DEFAULT_AUDIO_PRESET,
-        }
-        for preset in AUDIO_PRESETS.values()
-    ]
+    return core_audio_preset_catalog(AUDIO_PRESETS)
 
 
 def audio_decisions_attribute(raw: object) -> str:
     """Return the session's validated choice as a participant attribute.
 
-    Args:
-        raw: `{"model": "none"}`, or `{"model": "hume", "preset": ..., "clip_seconds": ..., "threshold": ...,
-            "agreement": ..., "context": ..., "questions": {...}, "guidance": ...}` with the questions in Hume's
-            format. Without `clip_seconds`, `threshold`, or `agreement`, the preset's own.
-
     Raises:
         ValueError: A field has the wrong type or value. The message says why, for the UI.
     """
-    if not isinstance(raw, Mapping) or raw.get("model") not in MODELS:
-        raise ValueError(f"audio_decisions.model must be one of {', '.join(MODELS)}")
-    choice: dict[str, Any] = {"model": "none"}
-    if raw["model"] == "hume":
-        if not isinstance(raw.get("preset"), str) or raw["preset"] not in AUDIO_PRESETS:
-            raise ValueError(f"audio_decisions.preset must be one of {', '.join(AUDIO_PRESETS)}")
-        preset = AUDIO_PRESETS[raw["preset"]]
-        choice = {
-            "model": "hume",
-            "preset": preset.id,
-            "clip_seconds": clip_seconds(raw.get("clip_seconds", preset.clip_seconds)),
-            "threshold": cut_off(raw.get("threshold", preset.threshold), "threshold"),
-            "agreement": cut_off(raw.get("agreement", preset.agreement), "agreement"),
-            "context": context(raw.get("context")),
-            "questions": questions(raw.get("questions")),
-            "guidance": guidance(raw.get("guidance")),
-        }
-    # UTF-8 rather than `\u` escapes, which take 6 bytes a character of LiveKit's attribute limit
+    choice = validate_audio_choice(raw, AUDIO_PRESETS, noul_criteria=False)
+    # UTF-8 rather than `\\u` escapes, which take 6 bytes a character of LiveKit's attribute limit
     return json.dumps(choice, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -347,25 +92,7 @@ def read_audio_choice(raw: object, hume_available: bool) -> AudioChoice | None:
         choice = json.loads(raw) if isinstance(raw, str) else None
     except ValueError:
         choice = None
-    if not isinstance(choice, dict):
-        return AudioChoice.of(AUDIO_PRESETS[DEFAULT_AUDIO_PRESET]) if hume_available else None
-    if choice.get("model") != "hume" or choice.get("preset") not in AUDIO_PRESETS:
-        return None
-    preset = AUDIO_PRESETS[choice["preset"]]
-    return AudioChoice(
-        preset,
-        choice.get("clip_seconds", preset.clip_seconds),
-        choice.get("threshold", preset.threshold),
-        choice.get("agreement", preset.agreement),
-        choice.get("context", ""),
-        choice["questions"],
-        choice.get("guidance", ""),
-    )
-
-
-def hume_api_key(env: Mapping[str, str] = os.environ) -> str:
-    """Return `HUME_API_KEY`, or an empty string when it is unset or blank."""
-    return env.get("HUME_API_KEY", "").strip()
+    return core_read_audio_choice(choice, AUDIO_PRESETS, hume_available)
 
 
 def decision(question: Question) -> llm.Decision:
