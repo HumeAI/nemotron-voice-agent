@@ -78,7 +78,7 @@ Optional, any recipe. With `HUME_API_KEY` set, every session asks the [Hume Audi
 To turn it on:
 
 1. Create a key in your [Hume API key settings](https://cloud.hume.ai/settings/organization/api-keys). Your Hume organization needs Audio Decisions access, which you can request through the [Hume contact form](https://www.hume.ai/contact-form).
-2. Set `HUME_API_KEY` in `.env`, and run the `up` command of your recipe again. Every recipe passes `.env` to the app container.
+2. Set `HUME_API_KEY` in `.env`, and run the `up` command of your recipe again with `--build`. Every recipe passes `.env` to the app container, and the browser client is built into its image.
 
 To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again. Without the key, the pipeline does not change.
 

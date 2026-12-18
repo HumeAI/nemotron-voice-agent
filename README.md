@@ -3,20 +3,11 @@
 > [!NOTE]
 > **This is Hume AI's fork of [NVIDIA-AI-Blueprints/nemotron-voice-agent](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent).** It adds the [Hume Audio Decisions API](https://dev.hume.ai/audio-decisions/docs/overview) to the Generic Assistant on LiveKit and Pipecat. It is a community example, not affiliated with or endorsed by NVIDIA. The upstream project keeps first-class support to open-weights models that can be self-hosted, and the Audio Decisions API is a hosted API, so this integration lives here. Everything below the Hume sections is the upstream README.
 
-## Hume Audio Decisions on the LiveKit Generic Assistant
+## Hume Audio Decisions on the Generic Assistant
 
-On each turn, the agent sends the user's audio to the Audio Decisions API with questions written in plain language, and gets back probabilities that estimate how human raters would answer. The questions are whatever the user enters in the browser: whether something is true of the audio (`noul`), which of several options applies (`choice`), or where the audio falls on an ordered scale (`score`). The answers that clear the session's threshold reach the LLM in front of the user's message, so the reply accounts for how something was said along with what was said:
+On each turn, the agent sends the user's audio to the Audio Decisions API with questions written in plain language, and gets back probabilities that estimate how human raters would answer. The questions are whatever the user enters in the browser: whether something is true of the audio (`noul`), which of several options applies (`choice`), or where the audio falls on an ordered scale (`score`). The answers that clear the session's threshold reach the LLM with the user's message, so the reply accounts for how something was said along with what was said.
 
-```text
-[Emotion: sadness 99%] I am very happy
-```
-
-- Questions, context, thresholds, and the guidance that tells the LLM how to act on the answers are editable per session in the **SERVICES** tab, up to 20 questions per request.
-- Five starting presets: Emotion, Noise, Language, Speaking rate, and Create your own.
-- Works with the Cloud, Server, and Single GPU profiles, and with phone calls over SIP. It is opt-in: without `HUME_API_KEY`, the agent runs exactly as upstream.
-- Calls go through the [LiveKit Hume plugin](https://github.com/livekit/agents/tree/main/livekit-plugins/livekit-plugins-hume). The reply waits up to 2 seconds for the answers, and a turn without an answer in time gets no tag.
-
-Watch the [walkthrough video](https://www.loom.com/share/2ba99d0ac48c42acbdd39c14db0ea8ac). Every setting, the full preset table, and the data handling are in the [Generic Assistant on LiveKit README](src/nemotron_voice_agent/livekit/examples/generic_assistant/README.md#audio-decision-model).
+The Generic Assistant runs on LiveKit and on Pipecat. They are separate apps with their own browser UI, and the Docker Compose profile you start picks one. Both read the same `.env`, and they can run side by side.
 
 ### Quick Start (Cloud profile, no GPU)
 
@@ -29,30 +20,45 @@ Watch the [walkthrough video](https://www.loom.com/share/2ba99d0ac48c42acbdd39c1
    ```
 
 3. In `.env`, set `NVIDIA_API_KEY` from the [NVIDIA API Catalog](https://build.nvidia.com/) and `HUME_API_KEY` from your [Hume API key settings](https://cloud.hume.ai/settings/organization/api-keys). Your Hume organization needs Audio Decisions access, which you can request through the [Hume contact form](https://www.hume.ai/contact-form).
-4. Start the agent:
+4. Start one framework:
 
-   ```bash
-   docker compose --profile generic-assistant-livekit up -d --build
-   ```
+   | Framework | Command | Open |
+   |---|---|---|
+   | LiveKit | `docker compose --profile generic-assistant-livekit up -d --build` | <http://127.0.0.1:3000> |
+   | Pipecat | `docker compose --profile generic-assistant up -d --build` | <https://localhost:7860> |
 
-5. Open <http://127.0.0.1:3000>, pick a preset or write your own questions in the **SERVICES** tab, and select **Connect**.
+   The image is built from your checkout, so keep `--build` after every `git pull`. Pipecat serves a self-signed certificate for microphone access: accept the browser warning, or refer to [Browser Access](docs/06-troubleshooting.md#browser-access).
+5. Pick a preset or write your own questions in the **SERVICES** tab, and select **Connect**.
 
-For the Server and Single GPU profiles, follow the [Generic Assistant on LiveKit README](src/nemotron_voice_agent/livekit/examples/generic_assistant/README.md#run-the-example) and set `HUME_API_KEY` in the same `.env`.
+Server and Single GPU profiles are in the [Generic Assistant on LiveKit README](src/nemotron_voice_agent/livekit/examples/generic_assistant/README.md#run-the-example) and the [Generic Assistant README](src/nemotron_voice_agent/pipecat/examples/generic/README.md#running-the-example). Set `HUME_API_KEY` in the same `.env`. Without it, either agent runs exactly as upstream.
 
-## Hume Audio Decisions on the Pipecat Generic Assistant
+### On LiveKit
 
-With `HUME_API_KEY` set in `.env`, every Generic Assistant session on any Pipecat recipe asks the Audio Decisions API questions about each user turn. The answers reach the LLM in front of the user's message and stay in the chat history:
+```text
+[Emotion: sadness 99%] I am very happy
+```
+
+- Questions, context, thresholds, and the guidance that tells the LLM how to act on the answers are editable per session, up to 20 questions per request.
+- Five starting presets: Emotion, Noise, Language, Speaking rate, and Create your own.
+- Works with phone calls over SIP.
+- Calls go through the [LiveKit Hume plugin](https://github.com/livekit/agents/tree/main/livekit-plugins/livekit-plugins-hume). The reply waits up to 2 seconds for the answers, and a turn without an answer in time gets no tag.
+
+Watch the [walkthrough video](https://www.loom.com/share/2ba99d0ac48c42acbdd39c14db0ea8ac). Every setting, the full preset table, and the data handling are in the [Generic Assistant on LiveKit README](src/nemotron_voice_agent/livekit/examples/generic_assistant/README.md#audio-decision-model).
+
+### On Pipecat
+
+The answers reach the LLM in front of the user's message and stay in the chat history:
 
 ```text
 ([noise value=0.85]) my account number is 4417
 ```
 
-- Presets: Noise (the default), Emotion, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, in the browser's **Services** tab, or through the `hume_audio_decisions` field of its session config. The transcript shows each turn's answers.
+- Presets: Noise (the default), Emotion, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, in the **SERVICES** tab or through the `hume_audio_decisions` field of its session config.
+- The transcript shows each turn's answers.
 - A `noul` answer below the session's threshold (0.6 by default) is left out. `choice` and `score` answers always reach the LLM.
-- Without `HUME_API_KEY`, the example runs exactly as upstream.
 - Calls go through Pipecat's `HumeAudioClassifier`. The transcript waits up to 2 seconds for the answer, then goes on without it.
 
-Setup, the session config, cost, and failure handling are in the [Generic Assistant README](src/nemotron_voice_agent/pipecat/examples/generic/README.md#hume-audio-decisions-api).
+The session config, cost, and failure handling are in the [Generic Assistant README](src/nemotron_voice_agent/pipecat/examples/generic/README.md#hume-audio-decisions-api).
 
 Report issues with the Hume integration on [this fork's issues](https://github.com/HumeAI/nemotron-voice-agent/issues). The integration was first proposed upstream in [NVIDIA-AI-Blueprints/nemotron-voice-agent#249](https://github.com/NVIDIA-AI-Blueprints/nemotron-voice-agent/pull/249).
 
