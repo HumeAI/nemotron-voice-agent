@@ -78,23 +78,25 @@ Optional, any recipe. With `HUME_API_KEY` set, every session asks the [Hume Audi
 To turn it on:
 
 1. Create a key in your [Hume API key settings](https://cloud.hume.ai/settings/organization/api-keys). Your Hume organization needs Audio Decisions access, which you can request through the [Hume contact form](https://www.hume.ai/contact-form).
-2. Set `HUME_API_KEY` in `.env`, and run the `up` command of your recipe again. Every recipe passes `.env` to the app container.
+2. Set `HUME_API_KEY` in `.env`, and run the `up` command of your recipe again with `--build`. Every recipe passes `.env` to the app container, and the browser client is built into its image.
 
 To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again. Without the key, the pipeline does not change.
 
 ### Presets and your own questions
 
-[`hume_audio_decision_presets.yaml`](hume_audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Noise.
+[`hume_audio_decision_presets.yaml`](hume_audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Emotion.
 
 | Preset | Questions | Hume hears |
 |---|---|---|
-| Noise | `noise`: yes/no (`noul`) "Is there noise behind the speaker?" | the last 5 seconds of the turn |
 | Emotion | 7 yes/no questions: joy, anger, sadness, disgust, surprise, fear, neutral | the whole turn |
+| Noise | `noise`: yes/no (`noul`) "Is there noise behind the speaker?" | the last 5 seconds of the turn |
 | Language | `language`: `choice` of English or Spanish | the whole turn |
 | Speaking rate | `speaking_rate`: `score` from very slow to very fast | the whole turn |
 | Create your own | none, for questions of your own | the whole turn |
 
-A client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `hume_audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
+In the browser, the **Services** tab has an **Audio Decision Model** section: choose Hume or None, pick a preset, and edit its parameters, questions, and guidance. A `noul` question also takes what counts as yes and as no. **Save** keeps the edits in this browser for the next sessions, and **Reset to preset** brings back the preset's own. The controls lock while a session runs. With Hume, the transcript shows each turn's answers below your words, whether or not they reached the LLM: the two highest `noul` answers, then every `choice` and `score` answer, for example `Hume: anger 71% · tone warm 54% · pace 2.9 of 4`.
+
+Another client picks a preset, and can replace its questions, threshold, clip, and guidance, with the `hume_audio_decisions` field of `POST /api/session-config` or `POST /api/start`. Questions use Hume's own format, so one from the [Hume documentation](https://dev.hume.ai/audio-decisions/docs/primitives) can be pasted as is:
 
 ```json
 {

@@ -23,6 +23,14 @@ type SplittableMessage<TPart extends TimestampedPart> = {
   updatedAt?: string;
 };
 
+/** A message's time as the transcript shows it, or a dash when it has none. */
+export const formatTime = (timestamp: string) => {
+  if (!timestamp) return "—";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+};
+
 export const normalizeTranscript = (text?: string | null) =>
   (text ?? "").trim().replace(/\s+/g, " ");
 

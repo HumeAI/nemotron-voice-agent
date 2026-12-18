@@ -20,6 +20,7 @@ from pipecat.expressive.policy import ExpressionPolicy
 from pipecat.expressive.processors.perception_reader import PerceptionQuestion, PerceptionReader, PerceptionSource
 from pipecat.frames.frames import Frame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
 
 from nemotron_voice_agent.core.hume_audio_decisions import (
     AudioChoice,
@@ -41,6 +42,10 @@ SPOKEN_GUIDANCE = (
     'listening, such as "you sound" or "I can hear". Never say that you cannot hear the user, and never mention '
     "readings, messages, RCS, or values to the user."
 )
+
+# The RTVI server message that shows each turn's answers in the browser's transcript.
+ANSWERS_MESSAGE_TYPE = "hume-audio-decisions"
+SHOWN_YES_NO_ANSWERS = 2  # the transcript shows the highest yes/no answers, then every choice and score
 
 SUMMARY_SYSTEM_INSTRUCTION = "You summarize conversations. Follow the instructions in the user's message."
 
@@ -64,16 +69,44 @@ class ClippedHumeAudioClassifier(HumeAudioClassifier):
         return min(super().preferred_audio_secs, self.max_audio_secs)
 
 
-class NoulThresholdFilter(FrameProcessor):
-    """Leaves the noul answers below the threshold out of each transcription's reading, and logs every answer."""
+def shown_answers(reading: list[PerceptionSignal], questions: dict[str, Question]) -> list[dict[str, str]]:
+    """Return what the browser's transcript shows of a reading: the highest yes/no answers, then each choice and score.
 
-    def __init__(self, *, noul_names: set[str], threshold: float, **kwargs):
-        """Filter the signals named ``noul_names`` at ``threshold``."""
+    As LiveKit's transcript shows them, such as ``anger 71%``, ``tone warm 54%``, and ``naturalness 2.9 of 4``.
+    """
+    signals = {signal.name: signal for signal in reading if signal.name in questions}
+    yes_no = sorted(
+        (signal for name, signal in signals.items() if questions[name]["type"] == "noul"),
+        key=lambda signal: signal.value or 0.0,
+        reverse=True,
+    )[:SHOWN_YES_NO_ANSWERS]
+    shown = [{"name": signal.name, "value": f"{signal.value or 0.0:.0%}"} for signal in yes_no]
+    for name, signal in signals.items():
+        kind = questions[name]["type"]
+        if kind == "choice" and signal.labels:
+            label, share = signal.labels[0]
+            shown.append({"name": name, "value": f"{label} {share:.0%}"})
+        elif kind == "score" and signal.value is not None:
+            shown.append({"name": name, "value": f"{signal.value:.1f} of {len(questions[name]['criteria']) - 1}"})
+    return shown
+
+
+class NoulThresholdFilter(FrameProcessor):
+    """Leaves the noul answers below the threshold out of each transcription's reading.
+
+    It also logs every answer of each turn, and sends the browser what its transcript shows of them, whether or not they
+    reach the LLM.
+    """
+
+    def __init__(self, *, questions: dict[str, Question], threshold: float, **kwargs):
+        """Filter the noul answers to ``questions`` at ``threshold``."""
         super().__init__(**kwargs)
-        self._noul_names = noul_names
+        self._questions = questions
+        self._noul_names = {name for name, question in questions.items() if question["type"] == "noul"}
         self._threshold = threshold
-        # The reader sets one reading on each transcription of a turn, so the filter logs a reading once.
-        self._logged_reading: list[PerceptionSignal] | None = None
+        # The reader gives each transcription of a turn its own list of the same answers, so the filter reports
+        # a turn once by those answers' identity. Holding them keeps a later turn's answers from reusing their ids.
+        self._reported_reading: list[PerceptionSignal] = []
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         """Drop unclear noul signals from a transcription's perception, then pass every frame on."""
@@ -84,12 +117,20 @@ class NoulThresholdFilter(FrameProcessor):
                 for signal in frame.perception
                 if signal.name in self._noul_names and (signal.value or 0.0) < self._threshold
             }
-            if frame.perception is not self._logged_reading:
-                self._logged_reading = frame.perception
+            if not self._is_reported(frame.perception):
+                self._reported_reading = list(frame.perception)
                 left_out = f", left out below {self._threshold:g}: {', '.join(sorted(unclear))}" if unclear else ""
                 logger.info(f"Hume: {format_perception(frame.perception)}{left_out}")
+                if answers := shown_answers(frame.perception, self._questions):
+                    message = {"type": ANSWERS_MESSAGE_TYPE, "answers": answers}
+                    await self.push_frame(RTVIServerMessageFrame(data=message), FrameDirection.DOWNSTREAM)
             frame.perception = [signal for signal in frame.perception if signal.name not in unclear] or None
         await self.push_frame(frame, direction)
+
+    def _is_reported(self, reading: list[PerceptionSignal]) -> bool:
+        """Whether this reading's answers are the ones last reported."""
+        reported = self._reported_reading
+        return len(reading) == len(reported) and all(new is old for new, old in zip(reading, reported, strict=True))
 
 
 def _classifier_question(question: Question) -> ClassifierQuestion:
@@ -138,10 +179,9 @@ def create_hume_processors(choice: AudioChoice, api_key: str) -> list[FrameProce
         for name, question in choice.questions.items()
     }
     classifier = ClippedHumeAudioClassifier(clip_seconds=choice.clip_seconds, api_key=api_key)
-    noul_names = {name for name, question in choice.questions.items() if question["type"] == "noul"}
     return [
         PerceptionReader(sources=[PerceptionSource(classifier=classifier, questions=questions)]),
-        NoulThresholdFilter(noul_names=noul_names, threshold=choice.threshold),
+        NoulThresholdFilter(questions=choice.questions, threshold=choice.threshold),
     ]
 
 

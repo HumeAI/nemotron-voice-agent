@@ -25,7 +25,9 @@ import {
   splitAssistantMessagesAtTurnBoundaries,
   stripSilenceSentinel,
 } from "../../lib/conversation";
+import { humeAnswers, type HumeAnswer } from "../../lib/humeAudioDecisions";
 import { isRecord, stringField } from "../../utils";
+import { HumeAnswersMessage } from "./HumeAnswersMessage";
 import { TranscriptMessage } from "./TranscriptMessage";
 
 type MediaKind = "image" | "audio" | "video";
@@ -82,6 +84,13 @@ type LabeledUserTurn = {
   speakerId: number | null;
   displayName: string;
   streaming: boolean;
+};
+
+type HumeReading = {
+  id: string;
+  answers: HumeAnswer[];
+  createdAt: string;
+  anchorCreatedAt: string;
 };
 
 type IdentifyingTranscript = {
@@ -243,7 +252,8 @@ type ExtraItem =
   | { kind: "task"; id: string; anchor: string; createdAt: string; sortKey: number; task: AgentTask }
   | { kind: "user-turn"; id: string; anchor: string; createdAt: string; sortKey: number; turn: LabeledUserTurn }
   | { kind: "assistant-turn"; id: string; anchor: string; createdAt: string; sortKey: number; turn: AssistantTurn }
-  | { kind: "attachment"; id: string; anchor: string; createdAt: string; sortKey: number; attachment: LocalAttachment };
+  | { kind: "attachment"; id: string; anchor: string; createdAt: string; sortKey: number; attachment: LocalAttachment }
+  | { kind: "hume"; id: string; anchor: string; createdAt: string; sortKey: number; reading: HumeReading };
 
 export function ConversationPanel() {
   const {
@@ -261,6 +271,7 @@ export function ConversationPanel() {
   const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
   const [labeledUserTurns, setLabeledUserTurns] = useState<LabeledUserTurn[]>([]);
   const [identifying, setIdentifying] = useState<IdentifyingTranscript | null>(null);
+  const [humeReadings, setHumeReadings] = useState<HumeReading[]>([]);
   const labeledTurnSequenceRef = useRef(0);
   const canUploadAttachments = selectedExample?.capabilities?.includes("attachments") ?? false;
 
@@ -281,6 +292,7 @@ export function ConversationPanel() {
     setAssistantTurns([]);
     setLabeledUserTurns([]);
     setIdentifying(null);
+    setHumeReadings([]);
     labeledTurnSequenceRef.current = 0;
   }, []);
 
@@ -303,6 +315,15 @@ export function ConversationPanel() {
     useCallback((message: unknown) => {
       if (!isRecord(message)) return;
       const type = stringField(message, "type");
+
+      const answers = humeAnswers(message);
+      if (answers.length) {
+        // The user's words of the turn are already showing, so the answers go below them.
+        const createdAt = new Date().toISOString();
+        const anchorCreatedAt = visibleMessagesRef.current.at(-1)?.createdAt ?? "";
+        setHumeReadings((prev) => [...prev, { id: crypto.randomUUID(), answers, createdAt, anchorCreatedAt }].slice(-50));
+        return;
+      }
 
       if (type === "user-turn-identifying") {
         // Words still in progress wait here until the ASR final assigns them a speaker.
@@ -488,8 +509,11 @@ export function ConversationPanel() {
     attachments.forEach((attachment) =>
       list.push({ kind: "attachment", id: attachment.id, anchor: attachment.anchorCreatedAt, createdAt: attachment.createdAt, sortKey: 3, attachment })
     );
+    humeReadings.forEach((reading) =>
+      list.push({ kind: "hume", id: reading.id, anchor: reading.anchorCreatedAt, createdAt: reading.createdAt, sortKey: 0, reading })
+    );
     return list;
-  }, [agentTasks, assistantTurns, assistantMessageTexts, attachments, labeledUserTurns]);
+  }, [agentTasks, assistantTurns, assistantMessageTexts, attachments, labeledUserTurns, humeReadings]);
 
   const { startExtras, extrasByAnchor, anchoredFinalizedUserTurns } = useMemo(() => {
     const messageCreatedAts = visibleMessages.map((m) => m.createdAt);
@@ -531,6 +555,9 @@ export function ConversationPanel() {
   const renderExtra = (extra: ExtraItem) => {
     if (extra.kind === "task") return <AgentTaskCard key={extra.id} task={extra.task} />;
     if (extra.kind === "attachment") return <AttachmentPreview key={extra.id} attachment={extra.attachment} />;
+    if (extra.kind === "hume") {
+      return <HumeAnswersMessage key={extra.id} answers={extra.reading.answers} timestamp={extra.reading.createdAt} />;
+    }
     if (extra.kind === "user-turn") {
       return (
         <TranscriptMessage
