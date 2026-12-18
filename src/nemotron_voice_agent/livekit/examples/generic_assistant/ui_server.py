@@ -23,10 +23,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from livekit import api
 
+from nemotron_voice_agent.core.hume_audio_decisions import MAX_CHOICE_BYTES
 from nemotron_voice_agent.core.paths import REPO_ROOT
 from nemotron_voice_agent.livekit.runtime.credentials import DEFAULT_STATE_DIR, apply_to_environ
 
-from .audio_decisions import MAX_CHOICE_BYTES, audio_decisions_attribute, audio_preset_catalog
+from .audio_decisions import audio_decisions_attribute, audio_preset_catalog
 from .config import CUSTOM_FIELDS, CUSTOM_REQUIRED, custom_endpoints_enabled
 from .scenarios import scenario_catalog, scenario_tools
 from .service_state import SERVICES_FILE, read_service_state, voices_of

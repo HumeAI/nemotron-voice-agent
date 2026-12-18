@@ -17,6 +17,7 @@ import {
 } from "../../api";
 import { ServiceSettingsControls, SettingRow } from "../ServiceSettingsControls";
 import { Toggle } from "../Toggle";
+import { HumeAudioDecisionsServices } from "./HumeAudioDecisionsServices";
 
 /* ── Custom service row actions, locked while a session uses the selection ── */
 
@@ -353,7 +354,7 @@ function compact(values: Array<string | undefined>): string[] {
 
 /* ── Section wrapper ── */
 
-function ServiceSection({ title, children, onAdd }: Readonly<{ title: string; children: React.ReactNode; onAdd?: () => void }>) {
+export function ServiceSection({ title, children, onAdd }: Readonly<{ title: string; children: React.ReactNode; onAdd?: () => void }>) {
   return (
     <div style={{ marginBottom: "var(--space-6)" }}>
       <div className="services-header">
@@ -576,6 +577,7 @@ export function ServicesPanel() {
   return (
     <div className="services-panel p-4">
       {slotList.map(renderSlot)}
+      <HumeAudioDecisionsServices />
     </div>
   );
 }

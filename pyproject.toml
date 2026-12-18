@@ -23,7 +23,7 @@ packages = ["src/nemotron_voice_agent"]
 
 [dependency-groups]
 pipecat = [
-    "pipecat-ai[nvidia,silero,runner,webrtc,websocket,openai]==1.18.0",
+    "pipecat-ai[nvidia,silero,runner,webrtc,websocket,openai,hume]==1.18.0",
     "opentelemetry-exporter-otlp-proto-http>=1.40.0",
     "opentelemetry-exporter-otlp-proto-grpc>=1.40.0",
     "langchain-nvidia-ai-endpoints>=1.2.1",

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { formatTime } from "../../lib/conversation";
+
 export interface TranscriptMessageProps {
   role: "user" | "bot";
   text: string;
@@ -8,13 +10,6 @@ export interface TranscriptMessageProps {
   streaming?: boolean;
   displayName?: string;
 }
-
-const formatTime = (timestamp: string) => {
-  if (!timestamp) return "—";
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-};
 
 export function TranscriptMessage({
   role,
