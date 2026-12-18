@@ -12,8 +12,10 @@ not carry Hume's ``confidence``.
 
 from pathlib import Path
 
+from loguru import logger
 from pipecat.classifiers.base_classifier import ChoiceQuestion, ClassifierQuestion, ScoreQuestion, YesNoQuestion
 from pipecat.classifiers.hume.audio_decisions.classifier import HumeAudioClassifier
+from pipecat.expressive.perception import PerceptionSignal, format_perception
 from pipecat.expressive.policy import ExpressionPolicy
 from pipecat.expressive.processors.perception_reader import PerceptionQuestion, PerceptionReader, PerceptionSource
 from pipecat.frames.frames import Frame, TranscriptionFrame
@@ -32,6 +34,14 @@ AUDIO_PRESETS = example_audio_presets(Path(__file__).parent, noul_criteria=True)
 
 # The history summarizer's own system instruction. With Hume on, the prompt is the LLM's system instruction, which a
 # summary request would otherwise inherit, along with its reply-length limits.
+# Every session's guidance ends with this, the preset's or the user's own: the LLM otherwise speaks of the readings,
+# such as "the RCS reading you provided", which the user never sees.
+SPOKEN_GUIDANCE = (
+    "The readings come from listening to the user's voice, so you can hear how the user sounds. Speak of it as someone "
+    'listening, such as "you sound" or "I can hear". Never say that you cannot hear the user, and never mention '
+    "readings, messages, RCS, or values to the user."
+)
+
 SUMMARY_SYSTEM_INSTRUCTION = "You summarize conversations. Follow the instructions in the user's message."
 
 
@@ -55,23 +65,30 @@ class ClippedHumeAudioClassifier(HumeAudioClassifier):
 
 
 class NoulThresholdFilter(FrameProcessor):
-    """Leaves the noul answers below the threshold out of each transcription's reading."""
+    """Leaves the noul answers below the threshold out of each transcription's reading, and logs every answer."""
 
     def __init__(self, *, noul_names: set[str], threshold: float, **kwargs):
         """Filter the signals named ``noul_names`` at ``threshold``."""
         super().__init__(**kwargs)
         self._noul_names = noul_names
         self._threshold = threshold
+        # The reader sets one reading on each transcription of a turn, so the filter logs a reading once.
+        self._logged_reading: list[PerceptionSignal] | None = None
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         """Drop unclear noul signals from a transcription's perception, then pass every frame on."""
         await super().process_frame(frame, direction)
         if isinstance(frame, TranscriptionFrame) and frame.perception:
-            frame.perception = [
-                signal
+            unclear = {
+                signal.name
                 for signal in frame.perception
-                if signal.name not in self._noul_names or (signal.value or 0.0) >= self._threshold
-            ] or None
+                if signal.name in self._noul_names and (signal.value or 0.0) < self._threshold
+            }
+            if frame.perception is not self._logged_reading:
+                self._logged_reading = frame.perception
+                left_out = f", left out below {self._threshold:g}: {', '.join(sorted(unclear))}" if unclear else ""
+                logger.info(f"Hume: {format_perception(frame.perception)}{left_out}")
+            frame.perception = [signal for signal in frame.perception if signal.name not in unclear] or None
         await self.push_frame(frame, direction)
 
 
@@ -130,4 +147,4 @@ def create_hume_processors(choice: AudioChoice, api_key: str) -> list[FrameProce
 
 def hume_expression_policy(choice: AudioChoice) -> ExpressionPolicy:
     """Return the policy whose guidance tells the LLM how to act on the session's answers."""
-    return ExpressionPolicy(guidance=[choice.guidance] if choice.guidance else [])
+    return ExpressionPolicy(guidance=[*([choice.guidance] if choice.guidance else []), SPOKEN_GUIDANCE])

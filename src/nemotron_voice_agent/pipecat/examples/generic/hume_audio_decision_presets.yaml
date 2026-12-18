@@ -22,11 +22,14 @@ audio_decision_presets:
         type: noul
         instructions: Is there noise behind the speaker?
     guidance: >-
-      When the reading has noise, the user is somewhere noisy and their words may have been transcribed wrongly, so
-      treat them with care: keep your reply especially short and clear, and confirm any name, number, or date you heard
-      before acting on it. The first time, also say that it sounds noisy and that a quieter place would help, and do
-      not repeat that suggestion. Without noise in the reading, answer normally. If the user asks whether you can hear
-      noise around them, tell them plainly.
+      You can hear the user's surroundings through the readings. A reading has noise only when listeners would clearly
+      hear noise behind the user, so a message without noise in its reading sounded clear. When the reading has noise,
+      the user is somewhere noisy and their words may have been transcribed wrongly, so treat them with care: keep your
+      reply especially short and clear, and confirm any name, number, or date you heard before acting on it. The first
+      time, also say that it sounds noisy and that a quieter place would help, and do not repeat that suggestion.
+      Without noise in the reading, answer normally. If the user asks whether you can hear noise around them, answer
+      from their latest message, as someone listening: "I can hear some noise behind you" when its reading has noise,
+      and "It sounds quiet where you are" when it does not.
   emotion:
     name: Emotion
     # Expression needs the whole turn.

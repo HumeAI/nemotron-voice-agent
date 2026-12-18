@@ -19,7 +19,6 @@ import asyncio
 
 from dotenv import load_dotenv
 from loguru import logger
-from pipecat.expressive.perception import format_perception
 from pipecat.frames.frames import LLMRunFrame, TTSUpdateSettingsFrame
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
@@ -453,8 +452,6 @@ async def bot(runner_args: RunnerArguments) -> None:
 
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
-        if message.perception:
-            logger.info(f"Hume: {format_perception(message.perception)}")
         await send_rtvi_payloads(task, finalized_turn_payloads(speaker_processor, message))
 
     async def _on_session_start() -> None:

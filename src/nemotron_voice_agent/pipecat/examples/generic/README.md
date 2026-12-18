@@ -146,7 +146,7 @@ Each turn has the following costs:
 
 The `generic-assistant/server-perf` recipe reads the same `.env`, so remove `HUME_API_KEY` before you benchmark it.
 
-The app log records the session's preset and questions, and each turn's answers, for example `Hume: ([noise value=0.85])`. When a request fails, for example with a wrong key or a Hume outage, the log records the error, that turn has no reading, and the session continues.
+The app log records the session's preset and questions, and every answer of each turn, including those left out below the threshold, for example `Hume: ([noise value=0.48]), left out below 0.6: noise`. When a request fails, for example with a wrong key or a Hume outage, the log records the error, that turn has no reading, and the session continues.
 
 ## Transcribe ASR
 
