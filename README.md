@@ -53,7 +53,7 @@ The answers reach the LLM in front of the user's message and stay in the chat hi
 ([noise value=0.85]) my account number is 4417
 ```
 
-- Presets: Noise (the default), Emotion, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, in the **SERVICES** tab or through the `hume_audio_decisions` field of its session config.
+- Presets: Emotion (the default), Noise, Language, Speaking rate, and Create your own. A session can replace a preset's questions with its own `noul`, `choice`, and `score` questions in Hume's format, in the **SERVICES** tab or through the `hume_audio_decisions` field of its session config.
 - The transcript shows each turn's answers.
 - A `noul` answer below the session's threshold (0.6 by default) is left out. `choice` and `score` answers always reach the LLM.
 - Calls go through Pipecat's `HumeAudioClassifier`. The transcript waits up to 2 seconds for the answer, then goes on without it.

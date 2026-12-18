@@ -84,12 +84,12 @@ To turn it off, remove `HUME_API_KEY` from `.env` and run the `up` command again
 
 ### Presets and your own questions
 
-[`hume_audio_decision_presets.yaml`](hume_audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Noise.
+[`hume_audio_decision_presets.yaml`](hume_audio_decision_presets.yaml) holds the presets. A session without a choice asks the first one, Emotion.
 
 | Preset | Questions | Hume hears |
 |---|---|---|
-| Noise | `noise`: yes/no (`noul`) "Is there noise behind the speaker?" | the last 5 seconds of the turn |
 | Emotion | 7 yes/no questions: joy, anger, sadness, disgust, surprise, fear, neutral | the whole turn |
+| Noise | `noise`: yes/no (`noul`) "Is there noise behind the speaker?" | the last 5 seconds of the turn |
 | Language | `language`: `choice` of English or Spanish | the whole turn |
 | Speaking rate | `speaking_rate`: `score` from very slow to very fast | the whole turn |
 | Create your own | none, for questions of your own | the whole turn |
