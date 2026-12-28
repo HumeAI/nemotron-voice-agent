@@ -63,7 +63,7 @@ DEFAULT_THRESHOLD = 0.6
 # and a choice or score answer at or above this rater agreement, Hume's `confidence`. Hume's example of a clear lead,
 # 54% against 39% of three options, has a confidence of 0.31.
 DEFAULT_AGREEMENT = 0.3
-WAIT_LIMIT_SECONDS = 2.0  # how long after the user stops speaking the reply waits for the answer
+WAIT_LIMIT_SECONDS = 1.5  # how long after the user stops speaking the reply waits for the answer
 
 
 MODELS = ("hume", "none")

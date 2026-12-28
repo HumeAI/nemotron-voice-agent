@@ -14,7 +14,7 @@ On each turn, the agent sends the user's audio to the Audio Decisions API with q
 - Questions, context, thresholds, and the guidance that tells the LLM how to act on the answers are editable per session in the **SERVICES** tab, up to 20 questions per request.
 - Five starting presets: Emotion, Noise, Language, Speaking rate, and Create your own.
 - Works with the Cloud, Server, and Single GPU profiles, and with phone calls over SIP. It is opt-in: without `HUME_API_KEY`, the agent runs exactly as upstream.
-- Calls go through the [LiveKit Hume plugin](https://github.com/livekit/agents/tree/main/livekit-plugins/livekit-plugins-hume). The reply waits up to 2 seconds for the answers, and a turn without an answer in time gets no tag.
+- Calls go through the [LiveKit Hume plugin](https://github.com/livekit/agents/tree/main/livekit-plugins/livekit-plugins-hume). The reply waits up to 1.5 seconds for the answers, and a turn without an answer in time gets no tag.
 
 Watch the [walkthrough video](https://www.loom.com/share/2ba99d0ac48c42acbdd39c14db0ea8ac). Every setting, the full preset table, and the data handling are in the [Generic Assistant on LiveKit README](src/nemotron_voice_agent/livekit/examples/generic_assistant/README.md#audio-decision-model).
 
