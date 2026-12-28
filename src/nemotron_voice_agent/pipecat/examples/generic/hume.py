@@ -23,6 +23,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
 
 from nemotron_voice_agent.core.hume_audio_decisions import (
+    WAIT_LIMIT_SECONDS,
     AudioChoice,
     Question,
     example_audio_presets,
@@ -180,7 +181,9 @@ def create_hume_processors(choice: AudioChoice, api_key: str) -> list[FrameProce
     }
     classifier = ClippedHumeAudioClassifier(clip_seconds=choice.clip_seconds, api_key=api_key)
     return [
-        PerceptionReader(sources=[PerceptionSource(classifier=classifier, questions=questions)]),
+        PerceptionReader(
+            sources=[PerceptionSource(classifier=classifier, questions=questions, timeout=WAIT_LIMIT_SECONDS)]
+        ),
         NoulThresholdFilter(questions=choice.questions, threshold=choice.threshold),
     ]
 

@@ -143,7 +143,7 @@ Pipecat's own instructions tell the LLM how to read the answers, that readings b
 Each turn has the following costs:
 
 - One Hume API request, which sends the turn's audio to Hume.
-- Up to 2 seconds of added latency: the transcript waits for the answer, then goes on without it.
+- Up to 1.5 seconds of added latency: the transcript waits for the answer, then goes on without it.
 - With a Streaming Input (`ws://`) LLM, a turn that carries a reading is sent again at commit, so it loses the prefill head start.
 
 The `generic-assistant/server-perf` recipe reads the same `.env`, so remove `HUME_API_KEY` before you benchmark it.

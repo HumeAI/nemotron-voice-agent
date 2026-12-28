@@ -42,6 +42,7 @@ from livekit.plugins import hume
 from nemotron_voice_agent.core.hume_audio_decisions import (
     MAX_CLIP_SECONDS,
     MIN_CLIP_SECONDS,
+    WAIT_LIMIT_SECONDS,
     AudioChoice,
     Question,
     hume_api_key,
@@ -61,7 +62,6 @@ Reading = Mapping[str, llm.DecisionResult]
 # Between turns, the audio kept covers the lead-in, and the time that voice activity detection takes to report speech.
 IDLE_BUFFER_SECONDS = 2.0
 LEAD_IN_SECONDS = 0.5  # a clip starts this long before the turn's first speech, so a short reply reaches the minimum
-WAIT_LIMIT_SECONDS = 1.5  # how long after the user stops speaking the reply waits for the answer
 
 # LiveKit's Hume plugin does not send a noul question's criteria.
 AUDIO_PRESETS = load_audio_presets(PROMPTS_FILE, noul_criteria=False)

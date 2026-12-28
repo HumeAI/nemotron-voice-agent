@@ -22,6 +22,7 @@ import yaml
 
 MAX_CLIP_SECONDS = 300.0  # Hume takes 1 second to 5 minutes per request, so a longer clip sends its last 5 minutes
 MIN_CLIP_SECONDS = 1.0  # Hume rejects shorter audio
+WAIT_LIMIT_SECONDS = 1.5  # how long after the user stops speaking the reply waits for the answer
 # Only clear answers reach the LLM. Hume recommends no cut-offs, so each session sets its own, starting from the
 # preset's or these: a noul answer at or above this share of raters saying yes,
 DEFAULT_THRESHOLD = 0.6
