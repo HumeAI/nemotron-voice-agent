@@ -5,12 +5,17 @@
 
 import asyncio
 import importlib
+import time
 
 import pytest
 
 from nemotron_voice_agent.core.session_audio import SessionAudio
 
 pytest.importorskip("livekit.plugins.nvidia")  # the plugins belong to the example's own environment
+
+from livekit import rtc
+from livekit.agents import stt
+from livekit.agents.voice import io
 
 SOFIA = [{"id": "Sofia", "name": "Sofia"}]
 
@@ -163,3 +168,65 @@ def test_each_recorded_stream_is_saved_and_an_empty_one_is_skipped(agent, tmp_pa
     saved = agent.save_streams({"asr": heard.finish(), "tts": spoken.finish()}, tmp_path / "dumps", "AJ_1")
     assert saved == [tmp_path / "dumps" / "asr_AJ_1_session.wav"]
     assert [path.name for path in (tmp_path / "dumps").iterdir()] == ["asr_AJ_1_session.wav"]
+
+
+def test_a_session_reports_untranscribed_speech_only_with_audio_decisions(agent):
+    choice = agent.read_audio_choice(None, hume_available=True)
+    assert agent.audio_session_options(choice)["transcription_timeout"] == agent.TRANSCRIPTION_TIMEOUT_SECONDS
+    assert agent.audio_session_options(None) == {}
+
+
+def test_audio_decisions_hear_when_words_were_said_although_audio_starts_after_the_session(agent):
+    """Runs a real `AgentSession`, because LiveKit sets the time that transcripts count from."""
+    said, heard = [], []
+
+    class Stream(stt.RecognizeStream):
+        async def _run(self):
+            seconds = 0.0
+            async for frame in self._input_ch:
+                seconds += frame.duration
+                if len(said) == 0 and seconds >= 0.2:
+                    said.append(time.time())
+                    words = stt.SpeechData(language="en", text="hello", end_time=seconds + self.start_time_offset)
+                    self._event_ch.send_nowait(
+                        stt.SpeechEvent(type=stt.SpeechEventType.FINAL_TRANSCRIPT, alternatives=[words])
+                    )
+
+    class SpeechToText(stt.STT):
+        def __init__(self):
+            super().__init__(capabilities=stt.STTCapabilities(streaming=True, interim_results=False))
+
+        async def _recognize_impl(self, *args, **kwargs):
+            raise NotImplementedError
+
+        def stream(self, *, conn_options, **kwargs):
+            return Stream(stt=self, conn_options=conn_options)
+
+    class Microphone(io.AudioInput):
+        def __init__(self):
+            super().__init__(label="test")
+            self.frames = 0
+
+        async def __anext__(self):
+            await asyncio.sleep(0.02 if self.frames else 1)  # the first audio comes well after the session starts
+            self.frames += 1
+            return rtc.AudioFrame(bytes(640), 16000, 1, 320)
+
+    class Decisions:
+        def listen(self, audio):
+            return audio
+
+        def hear(self, event, clock_started_at):
+            heard.append(clock_started_at + event.alternatives[0].end_time)
+
+    async def run():
+        session = agent.AgentSession(stt=SpeechToText(), turn_handling={"turn_detection": "manual"})
+        session.input.audio = Microphone()
+        await session.start(agent=agent.AudioDecisionsAgent(audio_decisions=Decisions(), instructions="x"))
+        async with asyncio.timeout(5):
+            while not heard:
+                await asyncio.sleep(0.02)
+        await session.aclose()
+
+    asyncio.run(run())
+    assert heard[0] == pytest.approx(said[0], abs=0.3)

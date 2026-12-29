@@ -35,7 +35,9 @@ from livekit.agents import (
     APITimeoutError,
     UserInputTranscribedEvent,
     UserStateChangedEvent,
+    UserTranscriptionTimeoutEvent,
     llm,
+    stt,
 )
 from livekit.plugins import hume
 
@@ -62,6 +64,9 @@ Reading = Mapping[str, llm.DecisionResult]
 # Between turns, the audio kept covers the lead-in, and the time that voice activity detection takes to report speech.
 IDLE_BUFFER_SECONDS = 2.0
 LEAD_IN_SECONDS = 0.5  # a clip starts this long before the turn's first speech, so a short reply reaches the minimum
+# Speech without a final transcript this long after it ends, such as a cough, is not part of a later turn. When speech
+# to text is slower than this, a turn can lose its reading, or the part of its clip before a pause.
+TRANSCRIPTION_TIMEOUT_SECONDS = 3.0
 
 # LiveKit's Hume plugin does not send a noul question's criteria.
 AUDIO_PRESETS = load_audio_presets(PROMPTS_FILE, noul_criteria=False)
@@ -231,9 +236,13 @@ class AudioDecisions:
         self._recent_audio: deque[tuple[float, rtc.AudioFrame]] = deque()
         self._turn_started_at: float | None = None
         self._turn_transcribed = False
+        self._clip_started_at = 0.0  # the clip of the newest request
+        self._words_ended_at: float | None = None
+        self._transcript_overdue = False  # speech timed out, so the next transcript can still be for it
         self._request: asyncio.Task[Reading] | None = None
         session.on("user_state_changed", self._on_user_state_changed)
         session.on("user_input_transcribed", self._on_user_input_transcribed)
+        session.on("user_transcription_timeout", self._on_user_transcription_timeout)
         session.on("agent_state_changed", self._on_agent_state_changed)
 
     async def listen(self, audio: AsyncIterable[rtc.AudioFrame]) -> AsyncIterator[rtc.AudioFrame]:
@@ -249,12 +258,26 @@ class AudioDecisions:
         finally:
             self._drop_request()
 
+    def hear(self, event: stt.SpeechEvent, clock_started_at: float | None) -> None:
+        """Note when the newest transcribed words were said, so that they never get the reading of a later sound.
+
+        Args:
+            event: An event from speech to text.
+            clock_started_at: The time that the event's word times count from.
+        """
+        if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT and event.alternatives:
+            end_time = event.alternatives[0].end_time  # 0 when speech to text gives no word times
+            self._words_ended_at = clock_started_at + end_time if clock_started_at and end_time else None
+
     def tag(self, reading: Reading, text: str) -> str:
         """Return the user's words with the session's clear answers from `reading` in front."""
         return tag_message(self._label, reading, text, self._threshold, self._agreement)
 
     async def reading(self) -> Reading:
         """Wait for the running request, which gives up at the wait limit. Empty when there is none."""
+        overdue, self._transcript_overdue = self._transcript_overdue, False
+        if overdue and self._words_ended_at and self._words_ended_at < self._clip_started_at:
+            self._drop_request()  # the words came before this clip
         request, self._request = self._request, None
         # The next clip must not join speech from before and after the agent's reply.
         self._turn_started_at = None
@@ -286,11 +309,19 @@ class AudioDecisions:
         # The newest clip holds the latest speech of the turn, so it replaces a running request.
         self._drop_request()
         timeout = WAIT_LIMIT_SECONDS - (time.time() - happened_at)  # the wait limit counts from when the user stopped
+        self._clip_started_at = clip_start
         self._request = asyncio.create_task(self._ask(clip, timeout=max(timeout, 0.0)))
 
     def _on_user_input_transcribed(self, event: UserInputTranscribedEvent) -> None:
         if event.transcript.strip():
             self._turn_transcribed = True
+
+    def _on_user_transcription_timeout(self, _event: UserTranscriptionTimeoutEvent) -> None:
+        # LiveKit reports speech that ended without a final transcript, and stops waiting when the user speaks again.
+        # A transcript after this can be for other speech, so it gets no reading rather than one that may be wrong.
+        self._transcript_overdue = True
+        self._turn_started_at = None
+        self._drop_request()
 
     def _on_agent_state_changed(self, event: AgentStateChangedEvent) -> None:
         # While the agent cannot be interrupted, as in its first seconds of speech while echo cancellation warms up,

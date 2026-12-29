@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 from livekit import rtc
 from livekit.agents import (
@@ -31,6 +32,7 @@ from livekit.agents import (
     cli,
     llm,
 )
+from livekit.agents.voice.audio_recognition import _STTPipelineContextVar
 from livekit.plugins import nvidia, openai, silero
 
 from nemotron_voice_agent.core.paths import REPO_ROOT
@@ -38,6 +40,7 @@ from nemotron_voice_agent.core.session_audio import Recording, SessionAudio, wri
 from nemotron_voice_agent.livekit.runtime.credentials import apply_to_environ
 
 from .audio_decisions import (
+    TRANSCRIPTION_TIMEOUT_SECONDS,
     AudioChoice,
     AudioDecisions,
     Reading,
@@ -248,6 +251,18 @@ def audio_decision_model(choice: AudioChoice | None) -> dict[str, str]:
     return {"kind": "Audio Decision Model", "name": "Hume", "runs": "Hume API", "id": f"{choice.preset.name} preset"}
 
 
+def audio_session_options(choice: AudioChoice | None) -> dict[str, Any]:
+    """Return the `AgentSession` options that audio decisions need. Empty for no audio decisions."""
+    if choice is None:
+        return {}
+    return {
+        # A preemptive reply would start before Hume's answers are in its context.
+        "turn_handling": TurnHandlingOptions(preemptive_generation={"enabled": False}),
+        # Reports speech that was never transcribed, so that it stays out of the next turn's clip.
+        "transcription_timeout": TRANSCRIPTION_TIMEOUT_SECONDS,
+    }
+
+
 def audio_dump_dir(env: Mapping[str, str] = os.environ) -> Path | None:
     """Return the folder for session recordings, or None when `ENABLE_AUDIO_DUMP` is not `true`."""
     if env.get("ENABLE_AUDIO_DUMP", "").strip().lower() != "true":
@@ -326,8 +341,11 @@ class AudioDecisionsAgent(Agent):
         self.audio_decisions = audio_decisions
 
     async def stt_node(self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings):
-        """Pass each frame to the Hume reader before the next STT node receives it."""
+        """Pass each frame to the Hume reader before the next STT node receives it, and each transcript after."""
         async for event in super().stt_node(self.audio_decisions.listen(audio), model_settings):
+            # Word times count from the start of the session or of its recording, which only LiveKit's pipeline knows.
+            pipeline = _STTPipelineContextVar.get(None)
+            self.audio_decisions.hear(event, pipeline.input_started_at if pipeline else None)
             yield event
 
     async def on_user_turn_completed(self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage) -> None:
@@ -410,10 +428,7 @@ async def entrypoint(ctx: JobContext):
             llm=build_llm(cfg),
             tts=tts,
             max_tool_steps=5,
-            # A preemptive reply would start before Hume's answers are in its context.
-            turn_handling=(
-                TurnHandlingOptions(preemptive_generation={"enabled": False}) if audio_choice else NOT_GIVEN
-            ),
+            **audio_session_options(audio_choice),
         )
         log.info("%s", describe_session(ctx.room.name, cfg, scenario.name, prompt, chosen))
         # Holds the task that ends the room, so it is not garbage collected.
